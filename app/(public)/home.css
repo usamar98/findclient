@@ -14,7 +14,7 @@
 .cf-home-section p { color: var(--cf-muted); line-height: 1.6; }
 .cf-benefit-hero {
   position: relative; isolation: isolate; text-align: center; border-bottom: 1px solid var(--cf-line);
-  padding: clamp(4rem, 6.8vw, 7.4rem) 1rem clamp(3.3rem, 5.5vw, 6rem);
+  padding: clamp(2.9rem, 5vw, 6rem) clamp(.9rem, 2.2vw, 2.75rem);
 }
 .cf-benefit-hero::before {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
@@ -22,14 +22,46 @@
   background-size: 18px 18px;
   mask-image: linear-gradient(90deg, #0009 0%, transparent 30%, transparent 70%, #0009);
 }
-.cf-hero-inner { max-width: 74rem; margin-inline: auto; }
-.cf-benefit-hero h1 {
-  margin: 0 auto; max-width: 18ch; font-size: clamp(3.15rem, 6.45vw, 6.75rem);
-  font-weight: 690; line-height: .98; letter-spacing: -.075em; text-wrap: balance;
+.cf-hero-stage {
+  width: min(100%, 116rem); margin-inline: auto; display: grid; align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-areas: "requests copy replies"; gap: clamp(1rem, 2vw, 2.5rem);
 }
-.cf-benefit-hero h1 span { color: var(--cf-muted); }
-.cf-benefit-lede { max-width: 46ch; margin: 1.55rem auto 0; font-size: clamp(1.12rem, 1.7vw, 1.5rem); letter-spacing: -.035em; line-height: 1.35; }
-.cf-benefit-explainer { max-width: 63ch; margin: .85rem auto 0; color: var(--cf-muted); font-size: 1rem; line-height: 1.55; }
+.cf-hero-inner {
+  grid-area: copy; display: flex; flex-direction: column; align-items: center; text-align: center;
+  width: 100%; min-width: 0; container-type: inline-size;
+}
+.cf-hero-gallery-request { grid-area: requests; }
+.cf-hero-gallery-reply { grid-area: replies; }
+.cf-benefit-hero .cf-hero-inner h1 {
+  width: 100%; margin: 0; color: var(--cf-text); font-weight: 710; letter-spacing: -.068em;
+  font-size: clamp(1.85rem, 11.3cqi, 5.8rem); line-height: 1.05; text-wrap: balance;
+}
+.cf-hero-title, .cf-hero-benefit, .cf-hero-platform-line { display: block; }
+.cf-hero-benefit { margin-top: .07em; font-size: .74em; letter-spacing: -.06em; }
+.cf-hero-platform-line {
+  margin-top: .5em; font-size: .57em; font-weight: 560; line-height: 1.18; letter-spacing: -.045em;
+}
+.cf-hero-name { display: inline-block; font-weight: 690; color: var(--source-color, var(--cf-text)); }
+.cf-benefit-hero [data-source="reddit"] { --source-color: light-dark(#be3908, #ff946b); }
+.cf-benefit-hero [data-source="bluesky"] { --source-color: light-dark(#0765c1, #70bcff); }
+.cf-benefit-hero [data-source="hn"], .cf-benefit-hero [data-source="stackexchange"] { --source-color: light-dark(#b0490c, #ffa46b); }
+.cf-benefit-hero [data-source="shopify"] { --source-color: light-dark(#46701a, #a7d76c); }
+.cf-benefit-hero [data-source="indiehackers"] { --source-color: light-dark(#234361, #a2caee); }
+.cf-benefit-hero [data-source="weworkremotely"] { --source-color: light-dark(#b82a30, #ff9398); }
+.cf-benefit-hero [data-source="remoteok"] { --source-color: light-dark(#a83f42, #ff9698); }
+.cf-benefit-hero [data-source="mastodon"] { --source-color: light-dark(#5741b4, #b5a6ff); }
+@media (prefers-reduced-motion: no-preference) {
+  .cf-hero-name { animation: cf-platform-in .15s ease-out; }
+  @keyframes cf-platform-in { from { opacity: .4; transform: translateY(.12em); } }
+}
+.cf-benefit-hero .cf-benefit-lede {
+  max-width: 41ch; margin: 1.35rem auto 0; color: var(--cf-text);
+  font-size: clamp(1.1rem, 3.45cqi, 1.45rem); font-weight: 510; letter-spacing: -.03em; line-height: 1.35; text-wrap: balance;
+}
+.cf-benefit-hero .cf-benefit-explainer {
+  max-width: 55ch; margin: .7rem auto 0; color: var(--cf-muted); font-size: 1rem; line-height: 1.55; text-wrap: pretty;
+}
 .cf-benefit-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .65rem; margin: 1.65rem 0 1.45rem; }
 .marketing .cf-action-primary, .marketing .cf-action-secondary {
   min-height: 2.9rem; padding: .7rem 1.25rem; display: inline-flex; align-items: center; justify-content: center; gap: .65rem;
@@ -38,8 +70,22 @@
 .marketing .cf-action-primary { background: var(--cf-brand); color: var(--cf-bg); border-color: var(--cf-brand); }
 .marketing .cf-action-secondary { background: var(--cf-bg); color: var(--cf-text); }
 .cf-action-primary:hover, .cf-action-secondary:hover { box-shadow: 0 0 0 2px var(--cf-line); }
-.cf-benefit-line { font-weight: 610; letter-spacing: -.025em; font-size: .97rem; }
-.cf-benefit-assurance { margin-top: .3rem; color: var(--cf-muted); font-size: .84rem; }
+.cf-benefit-hero .cf-benefit-line { margin: 0; font-weight: 610; letter-spacing: -.025em; font-size: .97rem; text-wrap: balance; }
+.cf-benefit-hero .cf-benefit-assurance { margin: .35rem 0 0; color: var(--cf-muted); font-size: .84rem; text-wrap: balance; }
+.cf-motion-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2rem; padding: .25rem .65rem;
+  margin-top: .8rem; border: 1px solid var(--cf-line); border-radius: 2rem;
+  background: var(--cf-card); color: var(--cf-muted); font: inherit; font-size: .75rem; cursor: pointer;
+}
+.cf-motion-toggle:hover, .cf-motion-toggle:focus-visible { color: var(--cf-text); border-color: currentColor; }
+.cf-motion-toggle span { width: .8rem; }
+@media (max-width: 1050px) {
+  .cf-hero-stage {
+    max-width: 46rem; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "copy copy" "requests replies"; gap: 1.65rem .65rem;
+  }
+  .cf-hero-inner { max-width: 39rem; justify-self: center; }
+}
 .cf-demo-band { background: var(--cf-wash); border-block: 1px solid var(--cf-line); }
 .cf-demo-layout { display: grid; grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr); gap: clamp(2rem, 4vw, 5rem); align-items: center; }
 .cf-demo-layout p { margin-top: 1rem; max-width: 38ch; }
@@ -80,7 +126,6 @@
   .cf-demo-layout, .cf-section-split, .cf-steps, .cf-agency-cases, .cf-home-faq section { display: grid; grid-template-columns: 1fr; gap: 1.45rem; }
   .cf-home-faq section { display: block; }
   .cf-home-faq section h2 { margin-bottom: 1rem; }
-  .cf-benefit-explainer { max-width: 41ch; }
   .cf-benefit-actions { gap: .5rem; }
   .cf-demo-layout p, .cf-steps p, .cf-agency-cases p { max-width: 55ch; }
 }

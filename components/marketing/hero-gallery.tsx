@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { BrandMark } from '../brand-mark'
 import { homeSources, type HomeSource } from './home-sources'
 import './hero-gallery.css'
@@ -59,7 +59,7 @@ function Platform({ source }: { source: HomeSource }) {
 }
 
 /** Move the native scroll position so wheel, touch and keyboard browsing still work. */
-function useGalleryMotion(paused: boolean) {
+function useGalleryMotion(paused: boolean, kind: Kind) {
   const viewport = useRef<HTMLDivElement>(null)
   const firstSet = useRef<HTMLDivElement>(null)
 
@@ -82,8 +82,8 @@ function useGalleryMotion(paused: boolean) {
         fraction += Math.min(now - last, 60) * .023
         const distance = Math.floor(fraction)
         if (distance) {
-          const next = port.scrollTop - distance
-          port.scrollTop = next < 0 ? next + height : next
+          const next = port.scrollTop + (kind === 'request' ? distance : -distance)
+          port.scrollTop = (next + height) % height
           fraction -= distance
         }
       }
@@ -120,14 +120,14 @@ function useGalleryMotion(paused: boolean) {
       stage.removeEventListener('focusout', onFocusOut)
       document.removeEventListener('visibilitychange', update)
     }
-  }, [paused])
+  }, [paused, kind])
   return { viewport, firstSet }
 }
 
-export function HeroGallery({ kind, paused }: { kind: Kind; paused: boolean }) {
+export const HeroGallery = memo(function HeroGallery({ kind, paused }: { kind: Kind; paused: boolean }) {
   const request = kind === 'request'
   const label = request ? 'Example requests' : 'Example replies'
-  const { viewport, firstSet } = useGalleryMotion(paused)
+  const { viewport, firstSet } = useGalleryMotion(paused, kind)
   const modal = useRef<HTMLDialogElement>(null)
   const [opened, setOpened] = useState<Example>(examples[0])
   const show = (example: Example) => {
@@ -137,7 +137,7 @@ export function HeroGallery({ kind, paused }: { kind: Kind; paused: boolean }) {
 
   return (
     <div className={`cf-hero-gallery cf-hero-gallery-${kind}`}>
-      <p className="cf-gallery-caption">{label}<span aria-hidden="true">↴</span></p>
+      <p className="cf-gallery-caption">{label}<span aria-hidden="true">{request ? '↑' : '↓'}</span></p>
       <div className="cf-gallery-port" ref={viewport} role="region" aria-label={`Browse example ${request ? 'requests' : 'replies'}`} tabIndex={0}>
         {[false, true].map(copy => (
           <div className="cf-gallery-set" ref={copy ? undefined : firstSet} key={String(copy)} aria-hidden={copy || undefined}>
@@ -165,4 +165,4 @@ export function HeroGallery({ kind, paused }: { kind: Kind; paused: boolean }) {
       </dialog>
     </div>
   )
-}
+})

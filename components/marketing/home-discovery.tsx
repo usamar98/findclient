@@ -1,15 +1,18 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { isPaidSource, paidSourceLabels, paidSources } from '@/lib/paid-sources'
+import { paidSourceLabels, paidSources } from '@/lib/paid-sources'
 import { homeSources } from './home-sources'
 import { HeroGallery } from './hero-gallery'
-import { LifetimeLink } from './lifetime-link'
 
 const heroPlatforms = [
   ...homeSources,
   ...paidSources.map(id => ({ id, name: paidSourceLabels[id], mark: id === 'github' ? 'github' : '' })),
 ]
+// The headline names the platform. The research guide supplies the full source descriptions.
+const shortNames: Partial<Record<(typeof heroPlatforms)[number]['id'], string>> = {
+  github: 'GitHub', mastodon: 'Mastodon', forums: 'public forums',
+}
 
 function SourceMark({ source }: { source: (typeof heroPlatforms)[number] }) {
   if (source.mark) {
@@ -26,7 +29,6 @@ export function DiscoveryHero() {
   const [visible, setVisible] = useState(true)
   const playing = autoPlay && visible
   const source = heroPlatforms[index]
-  const liveResearch = isPaidSource(source.id)
 
   useEffect(() => {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -49,42 +51,31 @@ export function DiscoveryHero() {
   }, [playing])
 
   return (
-    <section className="cf-discovery" aria-labelledby="cf-discovery-title">
-      <div className="cf-hero-stage" data-source={source.id} data-live-research={liveResearch || undefined}>
-        <div className="cf-hero-copy">
-          <p className="cf-audience"><span className="cf-radar" aria-hidden="true" /> For freelancers &amp; agencies</p>
-          <h1 id="cf-discovery-title">
-            Get Clients From{' '}
-            <span className="cf-hero-platform-line">
-              <span key={source.id} className={'cf-hero-name' + (source.name.length > 9 ? ' cf-hero-name-long' : '')}>{source.name}</span>
-            </span>{' '}
-            <span className="cf-hero-suffix"><span>{liveResearch ? 'with Live Research' : 'on Autopilot'}</span></span>
+    <section className="cf-benefit-hero" aria-labelledby="home-title">
+      <div className="cf-hero-stage">
+        <div className="cf-hero-inner">
+          <h1 id="home-title">
+            <span className="cf-hero-title">Find your next client</span>{' '}
+            <span className="cf-hero-benefit">before your competitors do.</span>{' '}
+            <span className="cf-hero-platform-line" aria-hidden="true">Start on{' '}
+              <span key={source.id} className="cf-hero-name" data-source={source.id}>{shortNames[source.id] ?? source.name}</span>.
+            </span>
           </h1>
-          <aside className="guide-answer cf-hero-answer" aria-label="Quick answer">
-            <p>Find freelance leads in public conversations and paid job listings. See what the buyer wants to hire for, check any budget or deadline they mention, and draft a reply in your own voice. You choose what to send.</p>
-          </aside>
-          <div className="cf-hero-actions">
-            <LifetimeLink className="cf-home-primary"><span aria-hidden="true">↗</span></LifetimeLink>
+          <p className="cf-benefit-lede">Discover businesses actively looking for developers, designers and digital agencies.</p>
+          <p className="cf-benefit-explainer">Lead To Client monitors public hiring requests, identifies relevant opportunities and sends you alerts so you can spend less time searching and more time closing deals.</p>
+          <div className="cf-benefit-actions">
+            <a className="cf-action-primary" href="#opportunities">Explore free leads <span aria-hidden="true">→</span></a>
+            <a className="cf-action-secondary" href="#walkthrough"><span aria-hidden="true">▷</span> Watch how it works</a>
           </div>
+          <p className="cf-benefit-line">Find opportunities. Qualify buyers. Send better pitches.</p>
+          <p className="cf-benefit-assurance">No commission on your projects. No automated spam. You stay in control.</p>
+          <button type="button" className="cf-motion-toggle" aria-label={autoPlay ? 'Pause hero animation' : 'Play hero animation'}
+            onClick={() => setAutoPlay(running => !running)}>
+            <span aria-hidden="true">{autoPlay ? 'Ⅱ' : '▶'}</span> {autoPlay ? 'Pause motion' : 'Play motion'}
+          </button>
         </div>
         <HeroGallery kind="request" paused={!playing} />
         <HeroGallery kind="reply" paused={!playing} />
-      </div>
-      <div className="cf-source-switcher">
-        <div className="cf-motion-toolbar">
-          <p>Explore by platform</p>
-          <button type="button" className="cf-motion-toggle" aria-label={autoPlay ? 'Pause hero animation' : 'Play hero animation'}
-            onClick={() => setAutoPlay(running => !running)}>
-            <span aria-hidden="true">{autoPlay ? 'Ⅱ' : '▶'}</span>{autoPlay ? 'Pause' : 'Play'}
-          </button>
-        </div>
-        <div role="group" aria-label="Choose the platform in the headline">
-          {heroPlatforms.map((item, i) => (
-            <button type="button" key={item.id} data-source={item.id} className="cf-source-switch" onClick={() => { setIndex(i); setAutoPlay(false) }} aria-pressed={source.id === item.id}>
-              <SourceMark source={item} /><span>{item.name}</span>
-            </button>
-          ))}
-        </div>
       </div>
     </section>
   )

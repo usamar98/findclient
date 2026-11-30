@@ -7,6 +7,7 @@ import { homeFaq } from '@/lib/marketing-faq'
 import { researchSourceLabels } from '@/lib/research-catalog'
 import { getHomeOpportunities } from '@/lib/home-opportunities'
 import { HomeOpportunities } from '@/components/marketing/home-opportunities'
+import { DiscoveryHero } from '@/components/marketing/home-discovery'
 import { Offers } from '@/components/marketing/offers'
 import { JsonLd, FAQ } from '@/components/marketing/seo'
 import { TelegramJobCard } from '@/components/telegram-job-card'
@@ -43,19 +44,7 @@ async function SupportedPlatforms() {
 
 export default function Home() {
   return <main className="cf-home">
-    <section className="cf-benefit-hero" aria-labelledby="home-title">
-      <div className="cf-hero-inner">
-        <h1 id="home-title">Find your next client <span>before your competitors do.</span></h1>
-        <p className="cf-benefit-lede">Discover businesses actively looking for developers, designers and digital agencies.</p>
-        <p className="cf-benefit-explainer">Lead To Client monitors public hiring requests, identifies relevant opportunities and sends you alerts so you can spend less time searching and more time closing deals.</p>
-        <div className="cf-benefit-actions">
-          <a className="cf-action-primary" href="#opportunities">Explore free leads <span aria-hidden="true">→</span></a>
-          <a className="cf-action-secondary" href="#walkthrough"><span aria-hidden="true">▷</span> Watch how it works</a>
-        </div>
-        <p className="cf-benefit-line">Find opportunities. Qualify buyers. Send better pitches.</p>
-        <p className="cf-benefit-assurance">No commission on your projects. No automated spam. You stay in control.</p>
-      </div>
-    </section>
+    <DiscoveryHero />
 
     <div id="try-search">
       <HomeOpportunities />

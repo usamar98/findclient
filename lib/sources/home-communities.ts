@@ -4,7 +4,7 @@ import { fetchForumResearchCandidates, fetchShopifyResearchCandidates } from './
 import { readIndieHiringPosts } from './indie-home-posts'
 import { searchMastodonJobs } from './mastodon-jobs'
 import { readOptedInX, readRedditHiring } from './research-social'
-import { readHiringSource, readHnJobStories, readOriginalBlueskyPosts } from './shared-hiring'
+import { commissionSearchTerms, readHiringSource, readHnJobStories, readOriginalBlueskyPosts } from './shared-hiring'
 import { ProviderBackoff } from './shared'
 
 export const homeCommunitySources = [
@@ -37,8 +37,8 @@ async function hn(since: Date) {
 // Each query is fixed across all visitors. Start with first-person buyer language
 // so high-volume syndication accounts don't fill every result page.
 const buyerTerms = [
-  '"we are hiring"', '"we\'re hiring"', '"I\'m looking to hire"', '"looking for a freelance"',
-  '"looking to commission"', '"looking to hire"', '"recommend an agency"',
+  '"we are hiring"', '"we\'re hiring"', ...commissionSearchTerms, '"looking for a freelance"',
+  '"looking to hire"', '"recommend an agency"',
 ]
 export async function readHomeCommunity(source: HomeCommunitySource, since: Date,
   reserveMetered: () => Promise<boolean> = async () => false): Promise<Feed> {
@@ -55,17 +55,11 @@ export async function readHomeCommunity(source: HomeCommunitySource, since: Date
     }
     if (source === 'forums' || source === 'shopify') {
       const read = source === 'shopify' ? fetchShopifyResearchCandidates : fetchForumResearchCandidates
-      const feed = await read(since, undefined, true)
+      const feed = await read(since, undefined, { jobCardsOnly: true })
       const retry = feed.backoffs.map(item => +item.retryAt)
       const retryAt = retry.length ? new Date(Math.max(...retry)) : undefined
       if (!feed.checked.length) return skipped(retryAt ? 'cooldown' : 'unavailable', 'The public community feeds could not be checked.', retryAt)
-      // Public job cards represent the poster's own brief. Vendor answers in an
-      // old discussion frequently repeat the buyer's keywords or quote the job.
-      const topics = feed.posts.filter(post => {
-        const url = new URL(post.url)
-        return !url.hash && !(url.pathname.startsWith('/t/') && /\/\d+\/\d+\/?$/.test(url.pathname))
-      })
-      return checked(topics, feed.partial, retryAt)
+      return checked(feed.posts, feed.partial, retryAt)
     }
     if (source === 'stackexchange') {
       // This is a Q&A source. A discussion only reaches the page if it contains

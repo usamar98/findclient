@@ -19,7 +19,8 @@ const feeds = [
   { community: 'WordPress', url: 'https://wordpress.org/support/forums/feed/', postPath: /^\/support\/topic\/[^/]+\/?$/, source: 'forums', entries: 'wordpress-posts' },
   { community: 'Webflow', url: 'https://community.webflow.com/rss/feed', postPath: /^\/[^/]+\/post\/[^/]+\/?$/, source: 'forums' },
 ] as const satisfies readonly PublishedFeed[]
-export const forumFeedKeys = feeds.map(feed => 'forum:' + feed.community.toLowerCase())
+const wordpressJobsKey = 'forum:wordpress-jobs'
+export const forumFeedKeys = [...feeds.map(feed => 'forum:' + feed.community.toLowerCase()), wordpressJobsKey]
 const shopifyFeeds = [
   { community: 'Shopify merchants', url: 'https://community.shopify.com/posts.rss', postPath: discourseTopic, source: 'shopify', entries: 'discourse-posts' },
   { community: 'Shopify developers', url: 'https://community.shopify.dev/posts.rss', postPath: discourseTopic, source: 'shopify', entries: 'discourse-posts' },
@@ -87,7 +88,7 @@ function authorText(html: string) {
   return chunks.join('').replace(/\s+/g, ' ').trim()
 }
 
-async function readFeed(feed: PublishedFeed, since: Date, rules: Awaited<ReturnType<typeof publisherRules>>, onSampled?: () => void) {
+async function readFeed(feed: PublishedFeed, since: Date, rules: Awaited<ReturnType<typeof publisherRules>>, onSampled?: () => void, originalTopicsOnly = false) {
   const origin = new URL(feed.url).origin
   if (agents.some(agent => rules.isAllowed(feed.url, agent) !== true)) throw new FeedAccessRestricted()
   const cacheSeconds = Math.max(feed.minCacheSeconds ?? 60, ...agents.map(agent => rules.getCrawlDelay(agent) ?? 0))
@@ -115,7 +116,9 @@ async function readFeed(feed: PublishedFeed, since: Date, rules: Awaited<ReturnT
       if (!number) continue
       if (!body) continue
       // The feed title of a Discourse reply is the parent topic's title.
-      if ((discourse && number !== '1') || (!discourse && /^reply to:/i.test(title.trim()))) title = body.slice(0, 180)
+      const isReply = discourse ? number !== '1' : /^reply to:/i.test(title.trim())
+      if (originalTopicsOnly && isReply) continue
+      if (isReply) title = body.slice(0, 180)
       if (discourse) {
         link.hash = ''
         link.search = ''
@@ -240,7 +243,10 @@ async function collectFeeds(tasks: FeedTask[], cooldowns: ReadonlyMap<string, nu
   return { posts: [...unique.values()].sort((a, b) => b.posted_at.localeCompare(a.posted_at)), checked, unavailable, backoffs }
 }
 
-async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], since: Date, cooldowns: ReadonlyMap<string, number>, includeJobListings = false) {
+type CommunityReadOptions = { includeJobListings?: boolean; jobCardsOnly?: boolean }
+
+async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], since: Date, cooldowns: ReadonlyMap<string, number>,
+  { includeJobListings, jobCardsOnly }: CommunityReadOptions) {
   const rules = new Map<string, ReturnType<typeof publisherRules>>()
   const tasks: FeedTask[] = []
   let sampled = false
@@ -255,7 +261,7 @@ async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], 
     const origin = new URL(feed.url).origin
     tasks.push({ key, label, async read() {
       const policy = await getRules(origin)
-      const rows = await readFeed(feed, since, policy, markSampled)
+      const rows = await readFeed(feed, since, policy, markSampled, jobCardsOnly)
       if (!verifyTopicDates) return rows
       // bbPress all-topics uses last-active timestamps. Read the thread feed for
       // the actual datestamped entries of at most two recently active discussions.
@@ -265,7 +271,7 @@ async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], 
         topic.search = ''
         topic.hash = ''
         topic.pathname = topic.pathname.replace(/\/?$/, '/feed/')
-        const entries = await readFeed({ ...feed, url: topic.href, entries: 'wordpress-posts' }, since, policy, markSampled)
+        const entries = await readFeed({ ...feed, url: topic.href, entries: 'wordpress-posts' }, since, policy, markSampled, jobCardsOnly)
         return entries.filter(post => new URL(post.url).pathname === new URL(row.url).pathname)
       }))
       const verified: NormalizedPost[] = []
@@ -281,6 +287,9 @@ async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], 
     } })
   }
   for (const [i, community] of communities.entries()) {
+    // WordPress directs paid requests to jobs.wordpress.net. Its support
+    // forums remain useful for technical research, not for public job cards.
+    if (jobCardsOnly && community.entries === 'wordpress-posts') continue
     const key = keys[i]
     add(community, key, community.community)
     if (community.entries === 'discourse-posts' && Date.now() - since.getTime() >= 3600000) {
@@ -291,26 +300,26 @@ async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], 
       add({ ...community, url: 'https://wordpress.org/support/view/all-topics/feed/', entries: undefined }, key, 'WordPress topics', true)
     }
   }
-  if (includeJobListings) {
+  if (includeJobListings || jobCardsOnly) {
     const source = communities[0].source
     const origin = new URL(hiringCategories[source].url).origin
     tasks.unshift({ key: keys[0], label: source === 'shopify' ? 'Shopify Job Listings' : 'Bubble Jobs / Freelance', read: async () =>
       readJobTopics(source, since, await getRules(origin), markSampled, threadBackoffs) })
     if (source === 'forums') add({ community: 'WordPress Jobs', url: 'https://jobs.wordpress.net/feed/',
-      postPath: /^\/job\/[\w-]+\/?$/, source, minCacheSeconds: 3600 }, 'forum:wordpress-jobs', 'WordPress Jobs')
+      postPath: /^\/job\/[\w-]+\/?$/, source, minCacheSeconds: 3600 }, wordpressJobsKey, 'WordPress Jobs')
   }
   const result = await collectFeeds(tasks, cooldowns)
   return { ...result, backoffs: [...result.backoffs, ...threadBackoffs], partial: sampled || result.unavailable.length > 0 }
 }
 
-export function fetchShopifyResearchCandidates(since: Date, cooldowns: ReadonlyMap<string, number> = new Map(), includeJobListings = false) {
-  return liveFeeds(shopifyFeeds, shopifyFeedKeys, since, cooldowns, includeJobListings)
+export function fetchShopifyResearchCandidates(since: Date, cooldowns: ReadonlyMap<string, number> = new Map(), options: CommunityReadOptions = {}) {
+  return liveFeeds(shopifyFeeds, shopifyFeedKeys, since, cooldowns, options)
 }
 
 const livePublicFeeds: PublishedFeed[] = [
   { ...feeds[0], url: 'https://forum.bubble.io/posts.rss', entries: 'discourse-posts' },
   feeds[1], feeds[2],
 ]
-export function fetchForumResearchCandidates(since: Date, cooldowns: ReadonlyMap<string, number> = new Map(), includeJobListings = false) {
-  return liveFeeds(livePublicFeeds, forumFeedKeys, since, cooldowns, includeJobListings)
+export function fetchForumResearchCandidates(since: Date, cooldowns: ReadonlyMap<string, number> = new Map(), options: CommunityReadOptions = {}) {
+  return liveFeeds(livePublicFeeds, forumFeedKeys, since, cooldowns, options)
 }

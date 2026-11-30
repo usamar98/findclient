@@ -71,3 +71,22 @@ test('publisher roundups and third-party bot ads do not represent original socia
   const listing = { ...post, title: '📺 Short Video Editor at Dhar Mann Studios 📍 Worldwide | Remote Job 💵 $20/hour', body: 'Dhar Mann Studios are seeking a video editor.', author: 'remotefeed.bsky.social' }
   assert.equal(score(listing, 'video editor').category, 'D')
 })
+
+test('Stack Overflow distinguishes a discussion about hiring from an actual buyer request', () => {
+  const question = (title: string, body = '') => ({ ...original(title, body), source: 'stackexchange' as const })
+  const industryDiscussion = question('Why do AI companies need forward deployed engineers?',
+    'I wrote a paper about why companies hire both solutions engineers and forward deployed engineers.')
+  assert.equal(score(industryDiscussion, 'engineers').category, 'C')
+  assert.equal(score(question('We are hiring a Shopify developer for our store.')).category, 'A')
+  assert.equal(score(question('Can anyone recommend a Shopify developer for our store?')).category, 'B')
+})
+
+test('keyword searches distinguish employer announcements from job feeds and industry predictions', () => {
+  const relayed = { ...original('Northwind is hiring a software engineer.'), source: 'bluesky' as const, author: 'hiring-feed.bsky.social' }
+  assert.equal(score(relayed, 'software engineer').category, 'D')
+  assert.equal(score({ ...relayed, title: 'Hiring: Senior software engineer at Northwind, Berlin.' }, 'software engineer').category, 'D')
+  assert.equal(score({ ...relayed, author: 'jobs.northwind.com' }, 'software engineer').category, 'A')
+  assert.equal(score({ ...relayed, body: 'My team is hiring, DM me with questions.' }, 'software engineer').category, 'A')
+  const commentary = { ...original('The future of software engineering', "Some companies won't need software engineers in a few years."), source: 'hn' as const }
+  assert.equal(score(commentary, 'software engineer').category, 'C')
+})

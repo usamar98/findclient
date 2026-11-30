@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { titleWords } from '../lead-title-search'
 import type { CandidateTime, PaidProjectPost, UnpricedContract } from '../research-catalog'
-import { advertisedPay, excludedContract, hasContractTerms } from './contract-boards'
+import { advertisedPay, excludedContract, hasContractTerms, isTalentPoolListing } from './contract-boards'
 import { bodyText, plain, ProviderBackoff, remote } from './shared'
 
 type Board = 'jobicy' | 'jobtech'
@@ -107,7 +107,7 @@ export async function searchOpenJobBoard(source: Board, since: Date, keyword = '
   function inWindow(time: number) { return time >= since.getTime() && time <= now }
 
   function add(job: BoardJob, salary?: string, positiveSalary = false) {
-    if (!job.title || !job.author) return
+    if (!job.title || !job.author || isTalentPoolListing(job.title, job.body)) return
     const text = job.title + ' ' + job.body
     if (excludedContract(text) || noCompensation.test(text)) return
     const pay = advertisedPay(text, positiveSalary)

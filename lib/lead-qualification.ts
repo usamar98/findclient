@@ -24,9 +24,22 @@ const roundup = /\b(?:\d+ (?:clients|companies|employers) (?:asked|hiring|seekin
 function thirdPartyNotice(post: ResearchCandidate, text: string) {
   if (!['bluesky', 'x', 'reddit', 'mastodon', 'hn'].includes(post.source)) return false
   if (roundup.test(text)) return true
+  const simplify = (value: string) => value.toLowerCase().replace(/[^\p{L}\d]+/gu, '')
+  // Social accounts commonly relay "Company is hiring" or "Hiring: Role at
+  // Company". Keep posts traceable to the employer or their recruiter.
+  if (post.source === 'bluesky' && !/\b(?:(?:we're|we are|i am|i'm) (?:hiring|recruiting)|(?:my|our) (?:team|agency|client|company)|(?:message|contact|dm) (?:us|me)|join (?:us|our team))\b/i.test(text)) {
+    const namedEmployer = /^\s*([\p{L}\d][\p{L}\d &.-]{1,65}?)\s+(?:is|are) (?:now )?hiring\b/iu.exec(post.title)?.[1] ??
+      /^\s*hiring\s*:\s*[^\n]{2,130}?\s+at\s+([\p{L}\d][\p{L}\d &-]{1,65})/iu.exec(post.title)?.[1]
+    if (namedEmployer && !/^(?:my|our|the)\s+(?:new\s+)?(?:team|agency|company|studio)\b/i.test(namedEmployer)) {
+      const company = simplify(namedEmployer.replace(/\s+(?:Inc|LLC|GmbH|Ltd)\.?$/i, ''))
+      const handles = post.author.replace(/^@/, '').replace(/\.bsky\.social$/i, '').split('.').map(simplify)
+      const employerAccount = handles.some(handle => handle === company ||
+        (handle.length >= 4 && (handle.includes(company) || company.startsWith(handle))))
+      if (company && !employerAccount) return true
+    }
+  }
   const company = /\bat\s+([\p{L}\d][\p{L}\d &.-]{2,65}?)\s*(?:📍|[|\n])/iu.exec(text)?.[1]?.trim()
   if (!company || !/\bremote job\b/i.test(text) || !/📍|💵/u.test(text) || /\b(?:we're hiring|we are (?:hiring|seeking)|join (?:us|our team))\b/i.test(text)) return false
-  const simplify = (value: string) => value.toLowerCase().replace(/[^\p{L}\d]+/gu, '')
   return !simplify(post.author).includes(simplify(company))
 }
 
@@ -91,7 +104,11 @@ export function qualifyLead(post: ResearchCandidate, query: string | readonly st
   if (!category) return rejected()
   const minutes = (now - Date.parse(post.posted_at)) / 60_000
   const freshness = minutes <= 15 ? 15 : minutes <= 60 ? 12 : minutes <= 360 ? 8 : 5
-  if (category === 'C') return assessment(category, excerpt, { ...zero, service, freshness })
+  // The WordPress support forums direct paid work to jobs.wordpress.net.
+  // Keep relevant support posts available for research without sending a pitch alert.
+  if (category === 'C' || (post.source === 'forums' && post.url.startsWith('https://wordpress.org/support/'))) {
+    return assessment('C', excerpt, { ...zero, service, freshness })
+  }
 
   const board = listing && employerBoards.has(post.source)
   const budget = paymentEvidence(post).points

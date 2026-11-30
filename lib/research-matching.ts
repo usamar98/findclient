@@ -116,6 +116,9 @@ const technicalOccupation = /\b(?:devs?|developers?|programmers?|engineers?|swe)
 const mixedRole = /\b(?:sales|solutions|mechanical|electrical|civil|structural|chemical) engineers?\b/i
 const teamMention = /\b(?:(?:work(?:ing)?|partner(?:ing)?|collaborat(?:e|ing)|liais(?:e|ing)) (?:closely )?(?:with|alongside)|report(?:ing)? to) (?:our |the |a |an )?(?:[\w.+#-]+ ){0,4}(?:engineers?|developers?|designers?|marketers?|writers?|sales team|product team)\b/gi
 const buyerHeadline = /^(?:\[hiring\]|(?:now )?hiring\s*[:–—-]|(?:we(?:'re| are)|i(?:'m| am)) (?:currently )?(?:recruiting|looking to (?:hire|commission))\b)|\b(?:contract|freelance|paid) (?:opening|opportunity)\b|\b(?:developers?|engineers?|designers?|translators?|copywriters?|illustrators?|consultants?) (?:needed|wanted)\b/i
+// A Q&A post can explain why employers need engineers. Look for the author's
+// own hiring request before treating any of its role mentions as a vacancy.
+const qaBuyer = /\b(?:we(?:'re| are)?|i(?:'m| am)?|(?:my|our) (?:team|company|client|studio|agency)(?: is)?)\s+(?:currently\s+)?(?:hiring|recruiting|looking (?:to hire|for)|seeking|need(?:s)? (?:to hire|an?|someone)|want(?:s)? to hire)\b|^(?:\[hiring\]|(?:now )?hiring\s*[:–—-]|looking to hire\b)/im
 
 function trustedPlatform(post: Candidate) {
   if (post.source === 'shopify') return 'shopify'
@@ -155,6 +158,7 @@ export function requestedOccupation(text: string): string | undefined {
 }
 const genericOpening = /\b(?:opportunity|opening|help wanted|contractor|project|bounty|freelancer|technical|engineer|developer)\b/i
 const discussingHiring = /\b(?:cost of|tips (?:for|on)|advice (?:about|on)|guide to|(?:why|how) (?:is|does)|what does)\s*$/i
+const negatedOpening = /\b(?:won't|wouldn't|don't|doesn't|didn't|no longer|(?:will|would|do|does|did) not)\s+(?:currently |actually )?$/i
 const generalization = /^\s*(?:an?\s+)?(?:(?!(?:who|that|which|our|with|for)\b)[\p{L}\p{N}.#+-]+\s+){1,7}(?:is|was|can be|takes|costs|requires)\b/iu
 
 const delegateWork = /\b(?:(?:can|could|would) (?:anyone|someone|anybody|somebody)|(?:is there|do you know) (?:anyone|someone) (?:who|that) (?:can|could)) (?:take (?:on|over)|fix|build|implement|develop|design|redesign|migrate|configure|integrate|customi[sz]e|repair|audit|translate|edit)\b/i
@@ -173,7 +177,8 @@ function hiringSignal(plan: Plan, passage: string, titleContext: boolean, platfo
   if (!opening) return hire.exec(passage) || hiringHeadline.exec(passage) || buyerHeadline.exec(passage)
   const target = passage.slice(opening.index + opening[0].length, opening.index + opening[0].length + 160)
     .split(/[!?;\n]|\.\s+/u, 1)[0].replace(teamMention, ' ')
-  if (discussingHiring.test(passage.slice(0, opening.index)) || generalization.test(target)) return null
+  const before = passage.slice(0, opening.index)
+  if (discussingHiring.test(before) || negatedOpening.test(before) || generalization.test(target)) return null
   const namedRole = occupation.test(target)
   const directRecruitment = /hir(?:e|ing)|recruiting/i.test(opening[0]) || /\b(?:freelance|contractor)\b/i.test(target)
   if (matchLeadTitle(plan, target) && (namedRole || directRecruitment)) return opening
@@ -226,6 +231,7 @@ export function matchResearchPost(plan: Plan, post: Candidate): ResearchMatch | 
   const headlineIsLiteral = matchLeadTitle(plan, title)
   const instructionalTitle = instruction.test(title)
   const paidBrief = paidProjectRequest(text.slice(0, 420))
+  const canOfferJob = post.source !== 'stackexchange' || qaBuyer.test(text) || !!paidBrief
   let best: ResearchMatch | null = null
   // Source text can exceed a screen. Keep the evidence and subject within a short
   // passage so a hiring comment at the bottom of a long unrelated post cannot qualify it.
@@ -239,7 +245,7 @@ export function matchResearchPost(plan: Plan, post: Candidate): ResearchMatch | 
       const inTitle = field === post.title
       const titleContext = !inTitle && offset === 0 && headlineIsLiteral
       if (!literal && !related && !titleContext) continue
-      const hiring = instructionalTitle ? null : hiringSignal(plan, passage, titleContext, platformMatches) ||
+      const hiring = instructionalTitle || !canOfferJob ? null : hiringSignal(plan, passage, titleContext, platformMatches) ||
         paidProjectRequest(passage) || (inTitle && offset === 0 ? paidBrief : null)
       const asking = instructionalTitle || instruction.test(passage) ? null : help.exec(passage) || implementation.exec(passage) || breakage.exec(passage) || blockedTask.exec(passage) || howToQuestion.exec(passage) || exploring.exec(passage) || (commercialReferral(passage) ? referral.exec(passage) : null)
       const kind: ResearchMatchKind | null = hiring ? 'hiring' : asking ? 'help' : literal ? 'topic' : null

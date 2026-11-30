@@ -70,7 +70,8 @@ export async function findFreshPosts(_previous: ResearchState, form: FormData): 
         return { ...report('checked', posts), partial: listings.partial, candidates: listings.candidates }
       }
       if (source === 'forums' || source === 'shopify') {
-        const feeds = source === 'forums' ? await fetchForumResearchCandidates(since, cooldowns) : await fetchShopifyResearchCandidates(since, cooldowns, true)
+        const read = source === 'forums' ? fetchForumResearchCandidates : fetchShopifyResearchCandidates
+        const feeds = await read(since, cooldowns, { includeJobListings: true })
         await Promise.all(feeds.backoffs.map(gate => db.rpc('defer_source', { p_source: gate.source, p_until: gate.retryAt.toISOString() })))
         return { ...report(feeds.checked.length ? 'checked' : 'unavailable', feeds.posts), partial: feeds.partial, checkedFeeds: feeds.checked, unavailableFeeds: feeds.unavailable }
       }

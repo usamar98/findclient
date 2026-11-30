@@ -36,7 +36,7 @@ export async function searchCommunityJobs(source: CommunityJobSource, query: str
   })
   try {
     if (source === 'shopify') {
-      const feed = await fetchShopifyResearchCandidates(since, cooldowns, true)
+      const feed = await fetchShopifyResearchCandidates(since, cooldowns, { jobCardsOnly: true })
       const status = feed.checked.length ? 'checked' : feed.backoffs.length ? 'cooldown' : 'unavailable'
       return report(status, filter(feed.posts), { candidates: feed.posts, partial: feed.partial,
         checkedFeeds: feed.checked, unavailableFeeds: feed.unavailable, backoffs: feed.backoffs })

@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { closedRequest } from '../lead-intelligence'
 import { readBlueskyPosts } from './api'
-import { advertisedPay, unpaid } from './contract-boards'
+import { advertisedPay, excludedContract, unpaid } from './contract-boards'
 import { apiURL, bodyText, plain, ProviderBackoff, remote, type NormalizedPost } from './shared'
 
+type Engagement = { engagement: 'paid_freelance'; compensation?: string } | { engagement: 'contract_pay_unlisted'; compensation?: never }
 export type HiringPost = {
   source: 'hn' | 'bluesky'
   source_id: string
@@ -12,9 +13,7 @@ export type HiringPost = {
   url: string
   author: string
   posted_at: string
-  engagement: 'paid_freelance' | 'contract_pay_unlisted'
-  compensation?: string
-}
+} & Engagement
 
 type Feed = { posts: HiringPost[]; partial: boolean; retryAt?: Date; withdrawn?: string[] }
 const id = z.number().int().positive()
@@ -25,7 +24,7 @@ const excluded = /\b(?:(?:not|no longer) (?:currently )?(?:hiring|looking)|no (?
 const employerHeader = /^(?:seeking freelancers?\b|.{1,150}[|·]\s*(?:freelance|contract(?:or)?)(?:\s*[|·]|$))/i
 const projectScope = /\b(?:one[- ]off|fixed[- ](?:fee|price)|project (?:fee|budget)|per project)\b/i
 
-function classify(body: string, verifiedThread: boolean): Pick<HiringPost, 'engagement' | 'compensation'> | undefined {
+function classify(body: string, verifiedThread: boolean): Engagement | undefined {
   // URLs and hashtags can refer to opportunities unrelated to the author's own request.
   const text = body.replace(/https?:\/\/\S+|#[\p{L}\d_]+/gu, ' ').replace(/[’‘]/g, "'")
     .replace(/\b(?:smart|government|insurance) contracts?\b/gi, ' ')
@@ -153,10 +152,25 @@ const originalPost = z.object({
 })
 const filteredLabels = new Set(['!no-unauthenticated', '!hide', '!takedown', 'porn', 'sexual', 'graphic-media'])
 const jobBoardName = /\bjobs? (?:board|feed|alerts?|listings?|bot)\b|(?:^|[|•])\s*(?:[\w&+ -]{0,40} )?(?:jobs|vacancies)\s*$/i
-const terms = ['freelance hiring', '"looking for a freelance"', '"looking to hire"', '"looking to commission"']
+export const commissionSearchTerms = ['"help wanted"', '"to commission"'] as const
+const terms = ['freelance hiring', '"looking for a freelance"', '"looking to hire"', ...commissionSearchTerms]
+
+// A buyer may name the maker before saying "to commission". Require the
+// opening to introduce the author's request and an actual project budget.
+const makerBrief = /^(?:help wanted\s*[:.!–-]\s*)?(?:(?:i(?:'m| am)|we(?:'re| are)) )?looking for (?:an? )?(?:freelance )?(?:artist|illustrator|designer|writer|animator|composer|editor) to commission (?:an? |some |my |our )\S+/i
+const positiveBudget = /\b(?:my |our |project )?budget\s*(?:is|of|:|=)?\s*(?:up to |around |about )?(?:(?:USD|EUR|GBP|CAD|AUD|INR|[$£€₹])\s*)?[1-9]\d*\b/i
+function commissionBrief(body: string): Engagement | undefined {
+  const text = body.replace(/[’‘]/g, "'").trim()
+  if (!makerBrief.test(text) || /^[^.!?]*\?/.test(text) || !positiveBudget.test(text)) return
+  if (seller.test(text) || excluded.test(text) || excludedContract(text)) return
+  // The poster can state a number without specifying a currency. Preserve
+  // that evidence in the brief and only assign compensation when explicit.
+  return { engagement: 'paid_freelance', ...advertisedPay(text) }
+}
 
 export async function readOriginalBlueskyPosts(since: Date, queries: readonly string[], deadline = Infinity) {
-  const posts = new Map<string, NormalizedPost & { source: 'bluesky'; source_id: string }>()
+  type Original = Omit<NormalizedPost, 'source' | 'posted_precision'> & { source: 'bluesky'; source_id: string }
+  const posts = new Map<string, Original>()
   const withdrawn = new Set<string>()
   const start = new Date(Math.floor(+since / 60_000) * 60_000).toISOString()
   let successes = 0, partial = false, failed: unknown
@@ -191,13 +205,18 @@ export async function readOriginalBlueskyPosts(since: Date, queries: readonly st
     }
   }
   if (!successes && failed) throw failed
-  return { posts: [...posts.values()], partial, retryAt: failed instanceof ProviderBackoff ? failed.retryAt : undefined,
+  const candidates = [...posts.values()].map<Original | (Original & Engagement)>(post => {
+    const engagement = commissionBrief(post.body)
+    return engagement ? { ...post, ...engagement } : post
+  })
+  return { posts: candidates, partial, retryAt: failed instanceof ProviderBackoff ? failed.retryAt : undefined,
     withdrawn: [...withdrawn] }
 }
 
 async function bluesky(since: Date): Promise<Feed> {
   const read = await readOriginalBlueskyPosts(since, terms)
   const posts = read.posts.flatMap(post => {
+    if ('engagement' in post) return [post]
     const engagement = classify(post.body, false)
     return engagement ? [{ ...post, ...engagement }] : []
   })

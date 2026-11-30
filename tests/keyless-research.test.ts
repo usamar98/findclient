@@ -94,6 +94,39 @@ test('total throttle stays visible; a busy term never produces unbounded paginat
   assert.equal(data.posts.length, 1)
 })
 
+test('Bluesky Jobs finds firsthand software hiring under a specific engineer title within four reads', async t => {
+  t.mock.method(Date, 'now', () => at)
+  const terms: string[] = []
+  const employerQuery = `"we're hiring" engineer`
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    const term = url.searchParams.get('q')!
+    terms.push(term)
+    const post = { uri: 'at://did:plc:studio/app.bsky.feed.post/opening', author: {did: 'did:plc:studio', handle: 'studio.test'},
+      record: {text: "We're hiring a Senior Fullstack Engineer to build payments for our client.", createdAt: since.toISOString()} }
+    return Response.json({posts: term === employerQuery ? [post] : []})
+  })
+  for (const keyword of ['software engineer', 'software developer']) {
+    terms.length = 0
+    const read = await searchKeylessNetwork('bluesky', keyword, since, true)
+    assert.equal(read.posts.length, 1)
+    assert.equal(matchResearchPost(researchMatchPlan(keyword), read.posts[0])?.kind, 'hiring')
+    assert.deepEqual(new Set(terms), new Set(['software engineer', 'software developer', employerQuery, keyword + ' freelance']))
+    assert.equal(terms.length, 4)
+  }
+  terms.length = 0
+  const research = await searchKeylessNetwork('bluesky', 'software engineer', since)
+  assert.equal(research.posts.length, 1)
+  assert.deepEqual(terms, ['software engineer', 'software developer', 'full stack developer', employerQuery])
+  for (const hiringOnly of [false, true]) {
+    for (const keyword of ['software engineer Berlin', '"software engineer"']) {
+      terms.length = 0
+      await searchKeylessNetwork('bluesky', keyword, since, hiringOnly)
+      assert.ok(terms.includes(keyword))
+      assert.ok(terms.every(term => term.includes(keyword)))
+    }
+  }
+})
+
 test('a busy newest stream uses its remaining request budget to find targeted jobs deeper in the selected window', async t => {
   t.mock.method(Date, 'now', () => at)
   const terms: string[] = []

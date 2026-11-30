@@ -79,6 +79,20 @@ test('Jobicy can continue beyond 200 candidates and stops at the end of the publ
   assert.equal(pages, 5)
 })
 
+test('an invitation to a freelance talent pool does not count as an opening, with or without a rate', async t => {
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(globalThis, 'fetch', async () => jobicy([
+    contract('network', {jobTitle: 'AI Trainers Network – Chinese (Simplified)', salaryMin: null, salaryMax: null}),
+    contract('evergreen', {jobTitle: 'Designer', jobDescription: 'This posting is to join our talent pool for future opportunities.'}),
+    contract('active', {jobTitle: 'Talent Network Coordinator', jobDescription: 'Manage our applicant pool for six months.'}),
+    contract('trainer', {jobTitle: 'AI Trainer', jobDescription: 'Train an AI model for our current client.'}),
+  ]))
+  const result = await searchOpenJobBoard('jobicy', day)
+  assert.equal(result.candidates.length, 4)
+  assert.deepEqual(result.posts.map(item => item.url), [sourceUrl + 'active', sourceUrl + 'trainer'])
+  assert.deepEqual(result.unpricedContracts, [])
+})
+
 function swedish(id: string, overrides: Record<string, unknown> = {}) {
   return { id, headline: 'Software Engineer', description: {text:'Önskar du arbeta som underkonsult via eget bolag?'},
     employer: {name:'Exempel'}, occupation:{label:'Software Engineer'}, publication_date:'2026-11-28T13:29:45',

@@ -75,3 +75,14 @@ test('bounded public timeline reports truncated sampling and respects rate-limit
   mock.mock.mockImplementation(async()=>new Response(null,{status:429,headers:{'Retry-After':'90'}}))
   await assert.rejects(searchMastodonJobs(since),ProviderBackoff)
 })
+
+test('Mastodon narrow timelines report each eligible original once even if the combined page misses it', async t => {
+  t.mock.method(Date, 'now', () => now)
+  const quiet = post('100', 'No hiring brief today.')
+  t.mock.method(globalThis, 'fetch', async (url: URL) => Response.json(url.pathname.endsWith('/hiring')
+    ? Array(40).fill(quiet) : [quiet, post('101'), { ...post('102'), account: { ...account, indexable: false } }]))
+  const result = await searchMastodonJobs(since, true)
+  assert.deepEqual(result.posts.map(p => p.url), [site + '/@studio/101'])
+  assert.deepEqual(result.candidates.map(p => p.url), [site + '/@studio/100', site + '/@studio/101'])
+  assert.equal(result.partial, true)
+})

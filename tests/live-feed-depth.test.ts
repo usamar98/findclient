@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { researchMatchPlan, matchResearchPost } from '../lib/research-matching'
 import { fetchForumResearchCandidates, fetchShopifyResearchCandidates } from '../lib/sources/forum-feeds'
+import { readHomeCommunity } from '../lib/sources/home-communities'
+import { researchSnapshot } from '../lib/live-research'
 
 const merchant = 'https://community.shopify.com'
 const developer = 'https://community.shopify.dev'
@@ -90,6 +92,40 @@ test('WordPress verifies recent topic activity against precise reply and opening
     [old + '#post-11', 'Thanks, that worked!', new Date(time - 30_000).toISOString()],
     [fresh + '#post-20', 'Broken plugin', new Date(time - 61_000).toISOString()],
   ])
+})
+
+test('public cards use WordPress Jobs while research also includes technical support and Bubble Jobs', async t => {
+  t.mock.method(Date, 'now', () => time)
+  const original = wp + 'topic/checkout-project/#post-230'
+  const reply = wp + 'topic/checkout-project/#post-231'
+  const job = 'https://jobs.wordpress.net/job/contract-wordpress-developer/'
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (value: string | URL) => {
+    const url = String(value)
+    requests.push(url)
+    if (url.endsWith('/robots.txt')) return allow()
+    if (url.includes('/c/jobs-freelance/13.json')) return Response.json({topic_list: {topics: []}})
+    if (url === wp + 'forums/feed/') return rss(
+      item(original, 'We need a WordPress developer', 'We are hiring a WordPress developer to fix checkout for our store.'),
+      item(reply, 'Reply To: We need a WordPress developer', 'I can help with this project.'),
+    )
+    if (url === 'https://jobs.wordpress.net/feed/') return rss(item(job, 'Hiring a contract WordPress developer', 'We are hiring a WordPress developer to fix checkout for our store.'))
+    return rss()
+  })
+  const home = await readHomeCommunity('forums', since)
+  assert.deepEqual(home.posts.map(post => post.url), [job])
+  assert.ok(!requests.includes(wp + 'forums/feed/'))
+  const research = await fetchForumResearchCandidates(since, undefined, { includeJobListings: true })
+  assert.deepEqual(research.posts.map(post => post.url).sort(), [original, reply, job].sort())
+  assert.ok(research.checked.includes('Bubble Jobs / Freelance'))
+  const result = researchSnapshot('WordPress developer', '15', [{source: 'forums', status: 'checked', indexed: false, posts: research.posts}], new Date(time))
+  assert.equal(result.posts.find(post => post.url === job)?.qualification.category, 'A')
+  assert.equal(result.posts.find(post => post.url === original)?.kind, 'topic')
+  requests.length = 0
+  const cooled = await fetchForumResearchCandidates(since, new Map([['forum:wordpress-jobs', time + 60_000]]), { includeJobListings: true })
+  assert.ok(cooled.unavailable.includes('WordPress Jobs'))
+  assert.ok(!requests.includes('https://jobs.wordpress.net/feed/'))
+  assert.ok(cooled.checked.includes('WordPress'))
 })
 
 test('shopify feed cooldowns and publisher errors retain the other community', async t => {

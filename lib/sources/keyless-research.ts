@@ -69,11 +69,20 @@ async function networkPage(source: Network, request: Request, since: Date): Prom
 async function searchPages(source: Network, query: string, since: Date, readStream: boolean, hiringOnly: boolean) {
   const plan = researchMatchPlan(query)
   const skill = plan.service?.platform ?? plan.queries[0]
+  // Employers often use specific titles such as Fullstack Engineer without
+  // saying “software”. Broaden only the generic role, preserving custom skills.
+  const softwareEmployerQuery = source === 'bluesky' && /^software\s+(?:engineers?|developers?)$/i.test(query.trim())
+    ? `"we're hiring" engineer` : undefined
   // A broad skill such as Liquid can fill a page with unrelated conversation.
   // For Jobs, use the same request budget on both the role and employer language.
-  const variants = hiringOnly && skill ? [...new Set([
-    query, skill + ' hiring', skill + ' freelance', plan.service?.platform ?? plan.queries[1] ?? skill,
-  ])] : plan.queries
+  let variants = plan.queries
+  if (hiringOnly && skill) {
+    variants = [...new Set([
+      query, softwareEmployerQuery ?? skill + ' hiring', skill + ' freelance', plan.service?.platform ?? plan.queries[1] ?? skill,
+    ])]
+  } else if (softwareEmployerQuery) {
+    variants = [...plan.queries.slice(0, 3), softwareEmployerQuery]
+  }
   const requests: Request[] = (readStream ? [''] : variants).map(term => ({ term }))
   const maximumReads = source === 'stackexchange' ? 3 : 4
   const visited = new Set<string>()

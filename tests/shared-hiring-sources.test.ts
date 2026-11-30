@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { selectHomeOpportunities } from '../lib/home-opportunity-selection'
+import { readHomeCommunity } from '../lib/sources/home-communities'
 import { readHiringSource } from '../lib/sources/shared-hiring'
 import { ProviderBackoff } from '../lib/sources/shared'
 
@@ -124,4 +126,28 @@ test('a provider cooldown stops further searches and preserves candidates from s
   assert.equal(result.retryAt?.getTime(), now + 120_000)
   assert.equal(result.partial, true)
   await assert.rejects(readHiringSource('bluesky', since), ProviderBackoff)
+})
+
+test('both Bluesky feeds recover a direct commissioned project without guessing its currency or promoting a relay', async t => {
+  t.mock.method(Date, 'now', () => now)
+  const brief = 'Help wanted: looking for an artist to commission a ref sheet. Budget is 100 or less.'
+  const cases = [
+    post('brief', brief),
+    post('relay', 'New client request · Illustration · found 34 minutes ago. A client needs art for their channel.'),
+    post('seller', 'Looking for an artist to commission a ref sheet? Hire me. Budget is 100.'),
+    post('ad', 'Looking for an artist to commission a logo? Our studio can help even if your budget is 100.'),
+    post('hypothetical', 'Looking for an artist to commission a logo. Budget is 100 if we get funding.'),
+    post('closed', brief + ' The position is filled.'),
+    post('zero', 'Looking for a designer to commission a project. Budget: 0.'),
+    { ...post('hidden', brief), labels: [{val:'!no-unauthenticated'}] },
+    { ...post('old'), record: { text: brief, createdAt: new Date(+since - 1).toISOString() } },
+  ]
+  t.mock.method(globalThis, 'fetch', (url: URL) => Promise.resolve(Response.json({
+    posts: url.searchParams.get('q') === '"help wanted"' ? cases : [],
+  })))
+  const jobs = await readHiringSource('bluesky', since)
+  assert.deepEqual(jobs.posts.map(p => [p.source_id.split('/').pop(), p.engagement, p.compensation]), [['brief', 'paid_freelance', undefined]])
+  const feed = await readHomeCommunity('bluesky', since)
+  const publicCards = selectHomeOpportunities(feed.posts, now)
+  assert.deepEqual(publicCards.map(p => [p.url, p.category, p.pay]), [[jobs.posts[0].url, 'A', null]])
 })

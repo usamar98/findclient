@@ -85,7 +85,7 @@ export const getHomeOpportunities = cache(async (): Promise<HomeOpportunitySnaps
   const reads = await Promise.all(researchSources.map(async source => {
     const isHourly = hourlySources.has(source)
     try {
-      const cachedRead = unstable_cache(readPublicSource, ['home-jobs-v2', publicDisplayScope(source)], { revalidate: isHourly ? 3600 : 300 })
+      const cachedRead = unstable_cache(readPublicSource, ['home-jobs-v3', publicDisplayScope(source)], { revalidate: isHourly ? 3600 : 300 })
       const read = await cachedRead(source)
       if (read.available && Date.now() - read.checkedAt > (isHourly ? 7200 : 600) * 1000) {
         return { ...read, available: false, partial: true, status: 'unavailable' as const,

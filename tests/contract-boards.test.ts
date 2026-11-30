@@ -57,6 +57,20 @@ test('daily browsing separately exposes current employer-listed contracts with u
     ['reviewer','freelance-tag-only','senior-recruiter-contract'].map(slug => [wwr + slug, 'contract_pay_unlisted', undefined]))
 })
 
+test('We Work Remotely reads contract and payment evidence across XML-escaped HTML elements', async t => {
+  t.mock.method(Date, 'now', () => now)
+  const listing = rssRow('design', { type: 'Full-Time' }).replace(/<description>[^]*?<\/description>/,
+    '<description>&lt;p&gt;This is a &lt;strong&gt;freelance&lt;/strong&gt; role.&lt;/p&gt;' +
+    '&lt;p&gt;Build screens for R&amp;amp;D. Pay: &lt;b&gt;$60 per hour&lt;/b&gt;.&lt;/p&gt;</description>')
+  t.mock.method(globalThis, 'fetch', async () => new Response(rss(listing)))
+  const result = await searchContractBoard('weworkremotely', since)
+  assert.equal(result.posts.length, 1)
+  assert.equal(result.posts[0].compensation, '$60 per hour')
+  assert.match(result.posts[0].body, /This is a freelance role/)
+  assert.match(result.posts[0].body, /R&D/)
+  assert.doesNotMatch(result.posts[0].body, /<[^>]+>/)
+})
+
 test('Remote OK distinguishes contract hiring from contract-related permanent work and ignores feed generation time', async t => {
   t.mock.method(Date, 'now', () => now)
   t.mock.method(globalThis, 'fetch', async (url: string) => {

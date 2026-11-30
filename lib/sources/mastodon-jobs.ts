@@ -113,9 +113,11 @@ export async function searchMastodonJobs(since: Date, seekOriginal = false) {
   // Busy job bots on the combined timeline can fill a page within minutes.
   // Narrow timelines can still expose an original buyer within the same window.
   if (!seekOriginal || result.posts.length || result.unpricedContracts.length || !result.partial || result.retryAt) return result
+  const candidates = new Map(result.candidates.map(post => [post.url, post]))
   for (const tag of ['gamedevjobs', 'freelance']) {
     try {
       const other = await readTimeline(new URL('https://mastodon.social/api/v1/timelines/tag/' + tag + '?limit=40'), since)
+      for (const post of other.candidates) candidates.set(post.url, post)
       result.posts.push(...other.posts)
       result.unpricedContracts.push(...other.unpricedContracts)
       result.retryAt = other.retryAt
@@ -125,5 +127,5 @@ export async function searchMastodonJobs(since: Date, seekOriginal = false) {
       break
     }
   }
-  return result
+  return { ...result, candidates: [...candidates.values()] }
 }

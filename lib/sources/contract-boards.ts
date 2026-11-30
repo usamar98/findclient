@@ -23,7 +23,9 @@ const remoteJob = z.object({
   closed: z.boolean().optional(), expired: z.boolean().optional(),
 })
 const rssChannel = z.object({ rss: z.object({ channel: z.object({ title: z.string(), item: z.array(z.unknown()).default([]) }) }) })
-const xml = new XMLParser({ parseTagValue: false, processEntities: false, isArray: (_name, path) => path === 'rss.channel.item' })
+// WWR often XML-escapes the entire HTML description. Decode that XML layer
+// here so plain() can read visible text from escaped HTML and CDATA alike.
+const xml = new XMLParser({ parseTagValue: false, processEntities: true, isArray: (_name, path) => path === 'rss.channel.item' })
 
 export function hasContractTerms(title: string, body: string, tags: string[] = []) {
   const managesContractors = /\b(?:freelance(?:r)?|contractor) (?:compliance|relations|operations|management|payroll|community manager)\b/i.test(title)
@@ -34,6 +36,13 @@ export function hasContractTerms(title: string, body: string, tags: string[] = [
     /\b(?:this (?:is|will be) (?:an? )?(?:[\d-]+[- ]months? )?(?:contract|freelance|independent contractor) (?:role|position|engagement|opportunity)|(?:employment|engagement|job) type\s*:\s*(?:contract|freelance)|(?:hiring|seeking) (?:an? )?(?:freelance|independent contractor))\b/i.test(body) ||
     /\b(?:you(?:['’]ll| will) (?:work|join(?: us)?|be (?:engaged|hired))|(?:the successful candidate|the selected applicant) will (?:work|be (?:engaged|hired))) (?:as an? (?:independent contractor|freelancer)|on an? (?:freelance|contract) basis)\b/i.test(body) ||
     /\b(?:this (?:role|position|engagement|opportunity|assignment) (?:is|will be)(?: offered)? (?:on an? (?:freelance|contract) basis|an? (?:1099 |fixed[- ]term )?(?:independent contractor|freelance|contract) (?:role|position|engagement|assignment)))\b/i.test(body)
+}
+
+// Boards publish open calls for contributor networks under the same Contract
+// type as a live vacancy. Keep those out of both paid and unpriced openings.
+export function isTalentPoolListing(title: string, body: string) {
+  return /^(?:join (?:our|the) )?(?:(?:talent|freelancer?|candidate) (?:network|pool|roster|community)|(?:ai|language) trainers? network)(?=\s*(?:$|[-–—:|(]))/i.test(title.trim()) ||
+    /\bthis (?:posting|listing|opportunity) is (?:only |solely )?(?:to (?:join|build) |for )(?:our |a |the )?(?:talent pool|freelance roster|talent network)\b/i.test(body)
 }
 
 function permalink(raw: string, board: Board, id?: string) {
@@ -57,7 +66,7 @@ export async function searchContractBoard(source: Board, since: Date) {
   const unpricedContracts = new Map<string, UnpricedContract>()
   const candidates = new Map<string, {url:string; posted_at:string}>()
   function addListing(title: string, body: string, url: string, author: string, time: number, tags: string[], numericPay = false) {
-    if (!title) return
+    if (!title || isTalentPoolListing(title, body)) return
     const text = title + ' ' + body
     if (excludedContract(text)) return
     const pay = advertisedPay(text, numericPay)

@@ -8,6 +8,7 @@ import { priorityLead, sendPriorityWebhook } from './priority-alerts'
 import { produceReply } from './produce-reply'
 import { deliverTelegramJob } from './job-alerts'
 import { sendTelegramText } from './send-telegram'
+import { storedLeadQualification } from './lead-qualification-schema'
 type Notice = {
   id: string
   user_id: string
@@ -38,7 +39,7 @@ async function deliver(n: Notice) {
     const { data: lead, error: leadError } = await db.from('leads')
       .select('id,user_id,niche_id,title,body,status,buyer_intelligence').eq('id', id).eq('user_id', n.user_id).maybeSingle()
     if (leadError) throw leadError
-    if (!lead || !['new','saved'].includes(lead.status) ||
+    if (!lead || storedLeadQualification(lead.buyer_intelligence)?.category !== 'A' || !['new','saved'].includes(lead.status) ||
         z.object({ availability: z.object({ state: z.literal('closed') }) }).safeParse(lead.buyer_intelligence).success)
       return
     const previous = await db.from('responses').select('id').eq('id', n.id).eq('lead_id', id).maybeSingle()
@@ -172,18 +173,29 @@ async function deliver(n: Notice) {
       items = [{ label: 'Open lead', url: base + '/app/leads/' + reminder.id }]
       break
     }
-    case 'digest':
+    case 'digest': {
       if (!p.digest_enabled) return
+      const ids = digest.parse(n.payload).leads.map(lead => lead.id)
+      if (!ids.length) return
+      // The stored payload may precede a reclassification or a closure. Check
+      // the current lead and its owner before sending each digest.
+      const now = Date.now()
+      const { data, error } = await db.from('leads').select('id,title,intent_score')
+        .eq('user_id', n.user_id).in('id', ids).eq('buyer_intelligence->qualification->>category', 'A')
+        .or('buyer_intelligence->availability->>state.is.null,buyer_intelligence->availability->>state.neq.closed')
+        .in('status', ['new', 'saved']).gte('posted_at', new Date(now - 86_400_000).toISOString())
+        .lte('posted_at', new Date(now).toISOString()).order('intent_score', { ascending: false })
+      if (error) throw error
+      if (!data.length) return
       title = 'Your daily Lead To Client leads'
       body =
         'These requests received the highest intent scores in your latest daily digest. You can change digest delivery in settings.'
-      items = digest
-        .parse(n.payload)
-        .leads.map((l) => ({
+      items = data.map((l) => ({
           label: l.title + ' · ' + l.intent_score + '/100',
           url: base + '/app/leads/' + l.id,
         }))
       break
+    }
     default:
       throw new Error('Unknown notification')
   }

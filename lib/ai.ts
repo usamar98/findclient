@@ -1,7 +1,7 @@
 import OpenAI from 'openai'
 import { z } from 'zod'
 import type { ReplyContext } from './reply-context'
-import { evidenceFields, requestTypes } from './lead-intelligence'
+import { evidenceFields } from './lead-intelligence'
 import { ScoringError } from './scan-scoring'
 const intent = z.object({
   score: z.number().int().min(0).max(100),
@@ -113,14 +113,14 @@ const clipPost = (post: PostText) => ({
   title: post.title.slice(0, 350),
   body: post.body.slice(0, 5500),
 })
-export function scoreIntent(
+export function describeLead(
   post: PostText,
   skill: string,
   keywords: string[] = [],
   feedback: {title:string;match_feedback:string | null}[] = [],
 ) {
   return json(
-    'Assess whether this author requests paid help matching the freelancer. Return integer score 0-100, reason, problem_summary, budget_signal, urgency, request_type and evidence. A provider promoting services, job seeker or tutorial scores under 25. A matching project scores 60-79. Reserve 80+ for explicit hiring, rates or a specific delivery need. Consider the owner’s good_fit/wrong_service/diy/seller feedback on earlier leads when judging fit. Do not treat those examples as facts about this author. request_type is hiring, advice, offering or unclear. evidence has four strings: request, budget, urgency, business. Each is a short verbatim excerpt from THIS title or body supporting that signal, or an empty string. Use only the author’s own statements. Budget means the author intends or offers to pay. Business means the author runs a business or store. Use "Unspecified" in budget_signal or urgency if omitted.',
+    'Summarize the author’s actual request in problem_summary. Preserve uncertainty when someone is only seeking a referral. You may use earlier match feedback to emphasize details relevant to the freelancer. Use this post as the only source of facts. In evidence, return urgency and business as short verbatim excerpts from this title or body, or empty strings when unknown.',
     {
       post: clipPost(post),
       skill: skill.slice(0, 100),
@@ -128,7 +128,7 @@ export function scoreIntent(
       previous_matches: feedback.slice(0, 6).map(item => ({title: item.title.slice(0,150), feedback: item.match_feedback})),
     },
     550,
-    intent.extend({request_type: z.enum(requestTypes), evidence: evidenceFields}),
+    z.object({ problem_summary: intent.shape.problem_summary, evidence: evidenceFields.pick({ urgency: true, business: true }) }),
   )
 }
 export function suggestKeywords(skill: string, portfolioText: string) {

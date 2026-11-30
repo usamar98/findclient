@@ -1,6 +1,7 @@
 'use client'
 import { useState, useTransition } from 'react'
 import { publicSearch } from '@/app/(public)/tools/actions'
+import { qualificationLabels, type LeadQualification } from '@/lib/lead-qualification-schema'
 type Hit = {
   title: string
   body: string
@@ -8,6 +9,7 @@ type Hit = {
   source: string
   posted_at: string
   author?: string
+  qualification?: LeadQualification
 }
 const postedTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
@@ -72,6 +74,7 @@ export function PublicSearch({
                   {hit.title}
                 </a>
               </h3>
+              {hit.qualification && <p>{qualificationLabels[hit.qualification.category]} · {hit.qualification.score}/100</p>}
               <p>{hit.body}</p>
               {hit.source === 'stackexchange' && (
                 <small>

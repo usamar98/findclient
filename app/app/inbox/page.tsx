@@ -8,6 +8,8 @@ import { researchSourceLabels, type ResearchSourceId } from '@/lib/research-cata
 import { inboxHref, inboxPageSize, inboxResearchHref, isInboxNavigation, parseInboxFilters, type InboxParams } from '@/lib/inbox-filters'
 import { researchWindows } from '@/lib/research-windows'
 import { queryInbox } from '@/lib/inbox-query'
+import { storedLeadQualification } from '@/lib/lead-qualification-schema'
+import { Qualification } from '@/components/workspace/qualification'
 import { LeadFilters } from './filters'
 import './inbox.css'
 
@@ -79,6 +81,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<In
       </div>
       {result.data.map(lead => {
         const appliedAt = 'applied_at' in lead && typeof lead.applied_at === 'string' ? lead.applied_at : null
+        const qualification = storedLeadQualification(lead.buyer_intelligence)
         const canFollowUp = (appliedAt || lead.status === 'saved') && !['won', 'lost', 'ignored'].includes(lead.status)
         return <article key={lead.id} className="inbox-lead">
           <div className="inbox-lead-meta"><strong>{researchSourceLabels[lead.source as ResearchSourceId] ?? lead.source}</strong>
@@ -87,9 +90,10 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<In
           </div>
           <h3><Link href={'/app/leads/' + lead.id}>{lead.title}</Link></h3>
           <p>{lead.problem_summary}</p>
+          {qualification && <Qualification value={qualification} />}
           <div className="inbox-lead-facts">
             {appliedAt && <span>Applied <time dateTime={appliedAt}>{postedDate.format(new Date(appliedAt))}</time></span>}
-            {lead.intent_score !== null && <span>Intent {lead.intent_score}/100</span>}
+            {!qualification && lead.intent_score !== null && <span>Historical intent score {lead.intent_score}/100</span>}
             {lead.buyer_quality_score !== null && <span>Buyer quality {lead.buyer_quality_score}/100</span>}
             <span>{lead.assignee_id === user.id ? 'Assigned to you' : lead.assignee_id ? 'Assigned' : 'Unassigned'}</span>
             {lead.deal_value_cents > 0 && <span>Deal {currency.format(lead.deal_value_cents / 100)}</span>}

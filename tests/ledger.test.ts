@@ -466,7 +466,7 @@ describe('Lead To Client Postgres ledger', { concurrency: false }, () => {
     )
     for (const score of [79, 80]) {
       await db.query(
-        "insert into leads(user_id,niche_id,source,url,title,posted_at,intent_score,intent_reason) values($1,$2,'hn',$3,'Need design help',now(),$4,'A request for design')",
+        "insert into leads(user_id,niche_id,source,url,title,posted_at,intent_score,intent_reason,buyer_intelligence) values($1,$2,'hn',$3,'Looking to hire a designer',now(),$4,'A request for design','{\"qualification\":{\"category\":\"A\"}}')",
         [user, niche, 'https://example.org/' + score, score],
       )
     }
@@ -493,12 +493,17 @@ describe('Lead To Client Postgres ledger', { concurrency: false }, () => {
     await db.exec('select enqueue_scans(); select enqueue_scans()')
     const slots = await query("select source, scan_hour = case when source='hn' then date_bin(interval '10 minutes',now(),'2000-01-01'::timestamptz) else date_trunc('hour',now()) end as correct from scan_jobs where niche_id=$1 order by source",[id])
     assert.deepEqual(slots,[{source:'hn',correct:true},{source:'stackexchange',correct:true}])
-    for (const [label, score, state] of [['low',79,'visible'],['open',85,'visible'],['closed',95,'closed']] as const) {
+    for (const [label, score, state, category] of [['low',79,'visible','A'],['open',85,'visible','A'],['closed',95,'closed','A'],['possible',99,'visible','B'],['question',99,'visible','C'],['excluded',99,'visible','D'],['legacy',99,'visible',null]] as const) {
       await db.query("insert into leads(user_id,niche_id,source,url,title,posted_at,intent_score,intent_reason,buyer_intelligence) values($1,$2,'hn',$3,$4,now(),$5,'Evidence',$6::jsonb)",
-        [owner,id,'https://example.org/'+label,label,score,JSON.stringify({availability:{state}})])
+        [owner,id,'https://example.org/'+label,label,score,JSON.stringify({availability:{state},qualification:{category}})])
     }
     assert.deepEqual(await query("select kind,payload->>'title' as title from notifications where user_id=$1 and kind in ('priority_email','telegram','webhook') order by kind",[owner]),
       [{kind:'priority_email',title:'open'},{kind:'webhook',title:'open'}])
+    await db.query('update profiles set digest_enabled=true where id=$1',[owner])
+    await db.exec('select queue_digests()')
+    assert.deepEqual(await query("select jsonb_array_elements(payload->'leads')->>'title' as title from notifications where user_id=$1 and kind='digest' order by title",[owner]),[{title:'low'},{title:'open'}])
+    await db.query("update leads set buyer_intelligence=jsonb_set(buyer_intelligence,'{qualification,category}','\"A\"') where user_id=$1 and title='legacy'",[owner])
+    assert.deepEqual(await query("select id from notifications where user_id=$1 and payload->>'title'='legacy'",[owner]),[])
     await db.query("select save_alert_settings($1,false,false,90,null)",[owner])
     assert.deepEqual(await query('select count(*)::integer as n from alert_destinations where user_id=$1',[owner]),[{n:1}])
     await db.query("select save_alert_settings($1,false,false,90,'')",[owner])

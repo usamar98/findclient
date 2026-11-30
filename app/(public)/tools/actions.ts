@@ -18,8 +18,8 @@ export async function publicSearch(input: unknown, redditOnlyInput: unknown) {
     return { mode: 'Live search is unavailable.', hits: [] }
   try {
     const posts = await searchPublic(skill, redditOnly)
-    const hits = posts.map(({ title, body, url, source, posted_at, author }) => ({
-      title, author, body: body.slice(0, 370), url, source, posted_at,
+    const hits = posts.map(({ title, url, source, posted_at, author, qualification }) => ({
+      title, author, body: qualification.excerpt, url, source, posted_at, qualification,
     }))
     return { mode: hits.length ? 'Matching requests from the past 24 hours'
       : 'No matching requests were found in the past 24 hours.', hits }

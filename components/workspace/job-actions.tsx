@@ -12,6 +12,7 @@ export function JobActions({ job, proof, initialTracking }: { job: TrackableJob;
   const [pending, setPending] = useState<'save' | 'applied' | null>(null)
   const [error, setError] = useState('')
   const tracking = initialTracking?.appliedAt ? initialTracking : updated ?? initialTracking
+  const originalAction = job.qualification?.category === 'B' ? 'Open request' : 'Apply'
 
   async function update(intent: 'save' | 'applied') {
     setPending(intent)
@@ -30,8 +31,8 @@ export function JobActions({ job, proof, initialTracking }: { job: TrackableJob;
   return <div className="job-actions">
     <div className="job-action-row">
       <a className="job-apply" href={job.url} target="_blank" rel="noopener noreferrer"
-        aria-label={`Apply on ${researchSourceLabels[job.source]} (opens in a new tab)`}>
-        Apply <span aria-hidden="true">↗</span>
+        aria-label={`${originalAction} on ${researchSourceLabels[job.source]} (opens in a new tab)`}>
+        {originalAction} <span aria-hidden="true">↗</span>
       </a>
       {tracking
         ? <Link className="job-follow-up" href={`/app/leads/${tracking.leadId}#pipeline`} prefetch={false}>Follow up in inbox</Link>
@@ -40,7 +41,7 @@ export function JobActions({ job, proof, initialTracking }: { job: TrackableJob;
         </button>}
       {tracking?.appliedAt
         ? <span className="job-applied"><span aria-hidden="true">✓</span> Applied</span>
-        : <button className="job-mark" type="button" disabled={pending !== null} onClick={() => update('applied')}>
+        : job.qualification?.category !== 'B' && <button className="job-mark" type="button" disabled={pending !== null} onClick={() => update('applied')}>
           {pending === 'applied' ? 'Marking…' : 'Mark as applied'}
         </button>}
     </div>

@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { qualifyLead, qualificationMaxima, statedLeadPay, storedLeadQualification } from '../lib/lead-qualification'
+import type { ResearchCandidate } from '../lib/research-catalog'
+import type { NormalizedPost } from '../lib/sources/shared'
+
+const now = Date.parse('2026-11-30T08:00:00Z')
+const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString()
+const original = (title: string, body = '', minutes = 2): NormalizedPost => ({
+  source: 'shopify', title, body, author: 'merchant', url: 'https://community.shopify.com/t/request/100', posted_at: at(minutes),
+})
+const score = (post: ResearchCandidate, query = 'Shopify developer') => qualifyLead(post, query, { now })
+
+test('a funded request containing all six signals scores exactly 100 with a verifiable excerpt', () => {
+  const post = original('Looking to hire a Shopify developer. Budget $1,500.', 'We run a store. Please email us your portfolio.')
+  const rating = score(post)
+  assert.equal(rating.category, 'A')
+  assert.deepEqual(rating.signals, qualificationMaxima)
+  assert.equal(rating.score, 100)
+  assert.ok(post.title.includes(rating.excerpt))
+  assert.deepEqual(storedLeadQualification({ qualification: rating }), rating)
+  assert.equal(storedLeadQualification({ request_type: 'hiring' }), undefined)
+})
+
+test('merchant referrals qualify as potential leads and ordinary technical discussions stay separate', () => {
+  const post = original('Can anyone recommend an agency to redesign our store?')
+  assert.equal(score(post).category, 'B')
+  assert.equal(score(original('We are considering hiring a Shopify developer for our theme.')).category, 'B')
+  assert.equal(score(original('We are hiring a Shopify developer. Can anyone recommend a developer?')).category, 'A')
+  assert.equal(score(post, 'Web design agency').category, 'B')
+  assert.equal(score(original('How do I change my Shopify button color?')).category, 'C')
+  assert.equal(score(original('Can anyone recommend a plugin to change my Shopify checkout?')).category, 'C')
+  assert.equal(score(original('Can anyone recommend a plumber for my kitchen?')).category, 'D')
+  const seller = original('We provide Shopify theme services. Can anyone recommend a Shopify developer?')
+  assert.equal(score(seller).category, 'D')
+})
+
+test('discard unrelated, duplicate, self-promotional, unpaid, closed, old and imprecise records', () => {
+  for (const message of [
+    'Hire me! Shopify developer available for work.', 'Looking for a Shopify developer job.',
+    'Seeking a Shopify developer. The role is filled.', 'Hiring a Shopify developer. Unpaid role.',
+    '[CLOSED] Hiring a Shopify developer', 'Hiring a Shopify developer. This job is no longer available.',
+    'Anyone here hiring a Shopify developer? Available immediately.', 'Hiring Shopify developers. Send a crypto deposit to get started.',
+    'Hiring a Shopify developer. Pay an application fee.', 'Shopify developer here. Hiring an accountant.',
+  ]) assert.equal(score(original(message)).category, 'D', message)
+  const post = original('Hiring a Shopify developer')
+  for (const options of [{ duplicate: true }, { closed: true }]) assert.equal(qualifyLead(post, 'Shopify', { now, ...options }).category, 'D')
+  for (const minutes of [1440.1, -1]) assert.equal(score({ ...post, posted_at: at(minutes) }).category, 'D')
+  assert.equal(score({ ...post, posted_precision: 'day' }).category, 'D')
+})
+
+test('empty job-board browse uses verified openings, and budget evidence requires payment for the work', () => {
+  const board: ResearchCandidate = { ...original('Senior Python Developer', '', 1440), posted_precision: undefined, source: 'remoteok', engagement: 'contract_pay_unlisted' }
+  const browse = score(board, '')
+  assert.equal(browse.category, 'A')
+  assert.equal(browse.signals.service, 0)
+  assert.equal(browse.signals.budget, 0)
+  assert.equal(browse.signals.freshness, 5)
+  assert.equal(score(board, 'Python engineer').signals.service, 25)
+  assert.equal(score(board, 'Shopify developer').category, 'D')
+  const post = original('Hiring a Shopify developer.', 'Our Shopify subscription costs $29 a month.')
+  assert.equal(score(post).signals.budget, 0)
+  assert.equal(statedLeadPay(post), undefined)
+  assert.equal(statedLeadPay(original('Hiring a Shopify developer. Budget $1,500.')), '$1,500')
+  assert.equal(score(original('How do I change my Shopify theme?'), '').category, 'D')
+})
+
+test('publisher roundups and third-party bot ads do not represent original social hiring requests', () => {
+  const post = { ...original('3 clients asked for video editing & motion help this week: 1. A client needs a freelance video editor.'), source: 'bluesky' as const }
+  assert.equal(score(post, 'video editor').category, 'D')
+  const listing = { ...post, title: '📺 Short Video Editor at Dhar Mann Studios 📍 Worldwide | Remote Job 💵 $20/hour', body: 'Dhar Mann Studios are seeking a video editor.', author: 'remotefeed.bsky.social' }
+  assert.equal(score(listing, 'video editor').category, 'D')
+})

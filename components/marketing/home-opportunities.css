@@ -1,0 +1,26 @@
+.cf-opportunities { scroll-margin-top: 5.5rem; }
+.cf-opportunities .cf-section-intro { margin-bottom: 1.65rem; }
+.cf-opportunity-filters { display: flex; flex-wrap: wrap; gap: .45rem; }
+.cf-opportunity-filters button, .cf-opportunity-more {
+  appearance: none; font: inherit; font-size: .86rem; font-weight: 550; line-height: 1.3;
+  cursor: pointer; border-radius: 999px; padding: .55rem .85rem;
+  background: var(--cf-card); color: var(--cf-text); border: 1px solid var(--cf-line);
+}
+.cf-opportunity-filters button[aria-pressed='true'] { background: var(--cf-brand); color: var(--cf-bg); border-color: var(--cf-brand); }
+.cf-opportunity-filters button:hover, .cf-opportunity-more:hover { border-color: var(--cf-text); }
+.cf-opportunity-browser :focus-visible { outline: 2px solid var(--cf-text); outline-offset: 3px; }
+.cf-opportunity-status { margin: .95rem 0; font-size: .81rem; color: var(--cf-muted); }
+.cf-opportunity-grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .85rem; }
+.cf-opportunity-grid li, .cf-opportunity-empty { border: 1px solid var(--cf-line); border-radius: .9rem; background: var(--cf-card); }
+.cf-opportunity-grid article { height: 100%; display: flex; flex-direction: column; align-items: start; padding: 1.15rem; }
+.cf-opportunity-kind { color: var(--cf-muted); font-size: .78rem; }
+.cf-opportunity-grid h3 { font-size: 1.14rem; line-height: 1.35; margin: .4rem 0 .9rem; overflow-wrap: anywhere; }
+.cf-opportunity-grid h3 a { color: var(--cf-text); text-decoration: none; }
+.cf-opportunity-grid h3 a:hover { text-decoration: underline; }
+.cf-opportunity-grid dl { font-size: .84rem; line-height: 1.45; margin: auto 0 0; width: 100%; }
+.cf-opportunity-grid dl div { display: flex; gap: .5rem; justify-content: space-between; margin-bottom: .25rem; }
+.cf-opportunity-grid dt { color: var(--cf-muted); }
+.cf-opportunity-grid dd { margin: 0; text-align: right; }
+.cf-opportunity-original { display: block; font-size: .85rem; font-weight: 600; margin-top: 1rem; color: var(--cf-text); }
+.cf-opportunity-more { margin-top: 1rem; }
+.cf-opportunity-empty { margin: 0; padding: 1.3rem; color: var(--cf-muted); }

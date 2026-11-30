@@ -27,11 +27,12 @@ export async function queueTelegramJobAlerts() {
     // A provider may publish a listing to its feed late. Recheck the whole rolling
     // window and let the database enforce uniqueness across workers and retries.
     const start = Date.parse(watch.started_at)
-    const notices = filter(watch.query).posts.filter(post => Date.parse(post.posted_at) >= start).map(post => ({
+    const notices = filter(watch.query).posts.filter(post =>
+      post.qualification.category === 'A' && Date.parse(post.posted_at) >= start).map(post => ({
       user_id: watch.user_id,
       kind: 'telegram_job',
       event_key: 'telegram-job:' + watch.id + ':' + createHash('sha256').update(post.url).digest('hex'),
-      payload: { watch_id: watch.id, title: post.title, url: post.url, source: post.source, posted_at: post.posted_at, first_found_at: post.first_found_at,
+      payload: { watch_id: watch.id, category: post.qualification.category, title: post.title, url: post.url, source: post.source, posted_at: post.posted_at, first_found_at: post.first_found_at,
         engagement: post.engagement, compensation: post.compensation },
     }))
     if (!notices.length) continue
@@ -44,6 +45,7 @@ export async function queueTelegramJobAlerts() {
 
 const alertJob = z.object({
   watch_id: z.uuid(), title: z.string(), source: z.enum(dailyJobSources),
+  category: z.enum(['A', 'B', 'C', 'D']).optional(),
   url: z.url({ protocol: /^https$/ }), posted_at: z.iso.datetime({ offset: true }),
   first_found_at: z.iso.datetime({ offset: true }).optional(),
   engagement: z.enum(['paid_freelance', 'contract_pay_unlisted']).optional(), compensation: z.string().optional(),
@@ -52,6 +54,7 @@ const alertJob = z.object({
 export async function deliverTelegramJob(userId: string, chatId: string | null, payload: unknown) {
   if (!chatId) return
   const job = alertJob.parse(payload)
+  if (job.category !== 'A') return
   const age = Date.now() - Date.parse(job.posted_at)
   if (age < 0 || age > 86_400_000) return
   const db = admin()

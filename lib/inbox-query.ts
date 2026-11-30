@@ -7,7 +7,7 @@ const sortColumns = {
   newest: 'posted_at', score: 'intent_score', buyer: 'buyer_quality_score', value: 'deal_value_cents', followup: 'follow_up_on',
 } as const
 
-const leadColumns = 'id,source,title,posted_at,intent_score,buyer_quality_score,problem_summary,status,assignee_id,deal_value_cents,follow_up_on'
+const leadColumns = 'id,source,title,posted_at,intent_score,buyer_quality_score,buyer_intelligence,problem_summary,status,assignee_id,deal_value_cents,follow_up_on'
 const applicationColumns = `${leadColumns},applied_at` as const
 
 // The API treats every imatch on a column as AND. One regex alternation is
@@ -32,6 +32,9 @@ function fetchRows(db: SupabaseClient<Database>, userId: string, filters: InboxF
   const day = 86400000
   const offset = (filters.page - 1) * inboxPageSize
   const leads = db.from('leads')
+  // Fresh manually saved opportunities and scanned leads share the same rubric.
+  // Compare the JSON number directly so sorting and thresholds stay numeric.
+  const scoreColumn = filters.view ? 'intent_score' : 'buyer_intelligence->qualification->score'
   let query = withApplications
     ? leads.select(applicationColumns, { count: 'exact' })
     : leads.select(leadColumns, { count: 'exact' })
@@ -47,19 +50,23 @@ function fetchRows(db: SupabaseClient<Database>, userId: string, filters: InboxF
   if (filters.application) {
     query = withApplications ? query.not('applied_at', 'is', null) : query.is('id', null)
   }
-  if (filters.score) query = query.gte('intent_score', filters.score)
+  if (filters.score) query = query.gte(scoreColumn, filters.score)
   if (filters.quality) query = query.gte('buyer_quality_score', filters.quality)
   if (filters.value) query = query.gte('deal_value_cents', Math.round(filters.value * 100))
   if (!filters.view) {
     const since = new Date(now.getTime() - Number(filters.window) * 60_000)
-    query = query.gte('posted_at', since.toISOString()).lte('posted_at', now.toISOString())
+    query = query.in('buyer_intelligence->qualification->>category', ['A', 'B'])
+      .or('buyer_intelligence->availability->>state.is.null,buyer_intelligence->availability->>state.neq.closed')
+      .gte('posted_at', since.toISOString()).lte('posted_at', now.toISOString())
+    if (filters.sort === 'newest') query = query.order('buyer_intelligence->qualification->>category')
   }
   if (filters.assigned === 'me') query = query.eq('assignee_id', userId)
   if (filters.assigned === 'unassigned') query = query.is('assignee_id', null)
   if (filters.due === 'yes') query = query.lte('follow_up_on', today)
   if (filters.due === 'next7') query = query.gt('follow_up_on', today).lte('follow_up_on', new Date(now.getTime() + 7 * day).toISOString().slice(0, 10))
   if (filters.due === 'none') query = query.is('follow_up_on', null)
-  query = query.order(sortColumns[filters.sort], { ascending: filters.sort === 'followup', nullsFirst: false })
+  query = query.order(filters.sort === 'score' ? scoreColumn : sortColumns[filters.sort],
+    { ascending: filters.sort === 'followup', nullsFirst: false })
   if (filters.sort !== 'newest') query = query.order('posted_at', { ascending: false })
   return query.order('id').range(offset, offset + inboxPageSize - 1)
 }

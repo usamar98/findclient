@@ -48,7 +48,7 @@ function LeadQueue({ leads, due, today, owners }: {
   owners: Map<string, string>
 }) {
   const title = due ? 'Follow-ups due' : 'New leads to review'
-  const href = due ? '/app/inbox?view=history&due=yes' : '/app/inbox?view=history&status=new'
+  const href = due ? '/app/inbox?view=history&due=yes' : '/app/inbox?status=new'
   return (
     <section className="dashboard-queue">
       <div className="dashboard-section-head">
@@ -103,7 +103,10 @@ export default async function Dashboard({ searchParams }: {
     db.from('workspace_invites').select('id', { count: 'exact', head: true })
       .neq('owner_id', user.id).gt('expires_at', now.toISOString()),
     db.from('leads').select(leadFields, { count: 'exact' }).eq('status', 'new')
-      .order('created_at', { ascending: false }).order('id').limit(4),
+      .in('buyer_intelligence->qualification->>category', ['A', 'B'])
+      .or('buyer_intelligence->availability->>state.is.null,buyer_intelligence->availability->>state.neq.closed')
+      .gte('posted_at', new Date(now.getTime() - 86_400_000).toISOString()).lte('posted_at', now.toISOString())
+      .order('buyer_intelligence->qualification->>category').order('posted_at', { ascending: false }).order('id').limit(4),
     db.from('leads').select(leadFields, { count: 'exact' }).lte('follow_up_on', today)
       .order('follow_up_on').order('id').limit(4),
     db.rpc('pipeline_totals', { p_owner: null }).single(),
@@ -114,7 +117,7 @@ export default async function Dashboard({ searchParams }: {
   const owners = new Map(spaces.data.map(space => [space.id, space.id === user.id ? 'My workspace' : space.name]))
   const hasSearch = (searches.count ?? 0) > 0
   const metrics = [
-    { label: 'New leads', value: recent.count ?? 0, href: '/app/inbox?view=history&status=new' },
+    { label: 'New leads', value: recent.count ?? 0, href: '/app/inbox?status=new' },
     { label: 'Follow-ups due', value: due.count ?? 0, href: '/app/inbox?view=history&due=yes' },
     { label: 'Won revenue', value: dollars.format(totals.data.revenue_cents / 100), href: '/app/inbox?view=history&status=won' },
     { label: 'Your credits', value: profile.data.credits, href: '/app/profile' },

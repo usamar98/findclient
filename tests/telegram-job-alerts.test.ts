@@ -239,6 +239,9 @@ test('paid job alerts filter, deduplicate and recheck consent before Telegram de
   const legacy = { ...notice.payload, first_found_at: undefined }
   await deliverTelegramJob(watch.user_id, watch.chat_id, legacy)
   assert.match(delivered.at(-1)!.text, /First found time unavailable/)
+  for (const category of ['B', 'C', 'D', undefined]) {
+    await deliverTelegramJob(watch.user_id, watch.chat_id, { ...notice.payload, category })
+  }
   await deliverTelegramJob(watch.user_id, '99', notice.payload)
   await deliverTelegramJob(watch.user_id, null, notice.payload)
   await deliverTelegramJob(watch.user_id, watch.chat_id, { ...notice.payload, posted_at: minutesAgo(1441) })

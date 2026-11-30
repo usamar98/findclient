@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { researchSources } from './research-catalog'
+import { leadQualificationSchema } from './lead-qualification-schema'
 import type { TrackableJob } from './job-tracking-model'
 
 const listing = z.object({
@@ -11,13 +12,20 @@ const listing = z.object({
   posted_at: z.iso.datetime({ offset: true }),
   excerpt: z.string().max(16000),
   compensation: z.string().max(1000).optional(),
+  qualification: leadQualificationSchema.refine(value => value.category === 'A' || value.category === 'B').optional(),
 })
 
 // The same public listing can be saved by multiple users. The authenticated
 // server action determines the owner, never the browser or the proof.
 export function signTrackingJob(job: TrackableJob, secret: string) {
-  const message = JSON.stringify(['track-job-v1', job.source, job.url, job.title, job.author,
-    job.posted_at, job.excerpt, job.compensation ?? null])
+  const data: unknown[] = ['track-job-v1', job.source, job.url, job.title, job.author,
+    job.posted_at, job.excerpt, job.compensation ?? null]
+  // Preserve already-rendered v1 listings. Bind every qualification field on new
+  // listings in a fixed order, independent of JSON key order during transit.
+  const q = job.qualification
+  if (q) data.push(q.category, q.score, q.excerpt, q.signals.intent, q.signals.service, q.signals.freshness,
+    q.signals.budget, q.signals.business, q.signals.application)
+  const message = JSON.stringify(data)
   return createHmac('sha256', secret).update(message).digest('base64url')
 }
 

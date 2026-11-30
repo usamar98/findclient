@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { posterWebsite } from './site-audit/target'
+import { leadQualificationSchema } from './lead-qualification-schema'
 
 export const requestTypes = ['hiring', 'advice', 'offering', 'unclear'] as const
 export const requestLabels = {
@@ -27,6 +28,7 @@ export const availabilitySchema = z.object({
   checked_at: z.string(),
 })
 export const buyerSchema = z.object({
+  qualification: leadQualificationSchema.optional(),
   request_type: z.enum(requestTypes),
   evidence: evidenceFields,
   account_created_at: z.string().nullable(),
@@ -50,9 +52,7 @@ type SourceText = {
 }
 
 export function closedRequest(text: string) {
-  return /\b(?:no longer (?:hiring|accepting (?:applications|proposals)|looking (?:for (?:a |an )?(?:developer|designer|freelancer|contractor)|to hire))|(?:position|role) (?:has been |is )?filled|(?:applications|project) (?:are |is |now )?closed|(?:we|i)(?:'ve| have) hired someone|enough (?:applications|responses) received|closing this (?:post|request))\b/i.test(
-    text,
-  )
+  return /(?:^|\n)\s*(?:\[(?:closed|filled|expired|position filled)\]|\((?:closed|filled|expired)\))|\b(?:no longer (?:hiring|accepting (?:applications|proposals)|looking (?:for (?:a |an )?(?:developer|designer|freelancer|contractor)|to hire))|(?:opening|position|job|role|contract) (?:has (?:now )?been |is (?:now )?)?(?:filled|no longer (?:open|available))|(?:applications|project) (?:(?:have |has )?(?:now )?closed|(?:are |is )?(?:now )?closed)|(?:we|i)(?:'ve| have) hired someone|enough (?:applications|responses) received|closing this (?:post|request))\b/i.test(text)
 }
 const patterns = {
   hiring:

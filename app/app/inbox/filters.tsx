@@ -17,7 +17,7 @@ export function LeadFilters({ filters: f, clearHref, spaces, searches }: Props) 
     <form action="/app/inbox" method="get" className="panel inbox-filters" aria-labelledby="lead-filters-title">
       <div>
         <h2 id="lead-filters-title">{f.view ? 'Search saved history' : 'Filter recent saved leads'}</h2>
-        <p className="inbox-filter-help">{f.view ? 'Track saved jobs, applications and follow-ups from any date.' : 'Filter your saved leads by original posting time. Choose Search live to find new jobs on the selected platforms.'}</p>
+        <p className="inbox-filter-help">{f.view ? 'Track saved jobs, earlier leads, applications and follow-ups from any date.' : 'Review explicit hiring requests and possible commercial opportunities by original posting time.'}</p>
       </div>
       <div className="inbox-filter-grid">
         <label>Search lead titles<input type="search" name="q" placeholder="e.g. Shopify redesign" defaultValue={f.q} maxLength={100} /></label>
@@ -26,7 +26,7 @@ export function LeadFilters({ filters: f, clearHref, spaces, searches }: Props) 
           {Object.entries(researchWindows).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>}
         <label>Sort by<select name="sort" defaultValue={f.sort}>
-          <option value="newest">Newest posts</option><option value="score">Highest intent</option>
+          <option value="newest">{f.view ? 'Newest posts' : 'Hiring first, then newest'}</option><option value="score">Highest intent</option>
           <option value="buyer">Highest buyer quality</option><option value="value">Highest deal value</option>
           <option value="followup">Earliest follow-up</option>
         </select></label>

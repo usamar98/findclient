@@ -12,6 +12,7 @@ const result: ResearchResult = {
   query: '', minutes: '1440', checkedAt: '2026-11-26T08:00:00.000Z',
   sources: [{ source: 'github', status: 'checked', count: 1, requests: 1, reviewed: 1, indexed: false }],
   posts: [{
+    qualification: { category: 'A', score: 70, excerpt: 'Implement payments', signals: { intent: 30, service: 0, freshness: 15, budget: 15, business: 5, application: 5 } },
     source: 'github', kind: 'hiring', engagement: 'paid_freelance', author: 'shopco', title: 'Implement <payments> & tests',
     url: 'https://github.com/shopco/shop/issues/42', posted_at: '2026-11-26T04:00:00-02:00', first_found_at: '2026-11-26T06:00:40Z', excerpt: '', compensation: '$250',
   }],
@@ -101,11 +102,20 @@ test('Telegram identifies employer-listed contracts without a published rate', a
       engagement: 'contract_pay_unlisted', compensation: undefined,
     }],
   }) })
-  assert.match(response.text, /Paid gigs and employer-listed contracts from the past 24 hours/)
+  assert.match(response.text, /Freelance leads from the past 24 hours/)
   assert.match(response.text, /2\. Contract web designer\nWe Work Remotely\nPosted [^\n]+\nFirst found [^\n]+\nContract · Pay not listed/)
   for (const cmd of ['/help', '/alerts', '/watch', '/watch Shopify']) {
     assert.match((await reply(cmd)).text, /paid gigs and employer-listed contracts/i)
   }
+})
+
+test('interactive Telegram searches distinguish a possible buyer referral', async () => {
+  const post = result.posts[0]
+  const response = await reply('/search design', { search: async () => ({ ...result,
+    posts: [{ ...post, kind: 'opportunity', qualification: { ...post.qualification, category: 'B' } }],
+  }) })
+  assert.match(response.text, /B · Possible commercial opportunity/)
+  assert.doesNotMatch(response.text, /A · Explicit hiring intent/)
 })
 
 test('shared Hacker News and Bluesky job search links include independent posting and discovery times', async () => {

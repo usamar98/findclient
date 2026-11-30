@@ -5,6 +5,7 @@ import { alertDestination } from './alert-webhook'
 import { assessBuyer, buyerSchema, requestLabels } from './lead-intelligence'
 import { verifyLeadSource } from './verify-lead-source'
 import { inPublicationWindow, maxJobAgeMs } from './research-windows'
+import { storedLeadQualification } from './lead-qualification-schema'
 
 export async function priorityLead(owner: string, id: string, minimum: number) {
   const db = admin()
@@ -17,9 +18,10 @@ export async function priorityLead(owner: string, id: string, minimum: number) {
     .eq('id', id)
     .maybeSingle()
   if (error) throw error
+  const qualification = storedLeadQualification(lead?.buyer_intelligence)
   const now = Date.now()
   if (
-    !lead ||
+    !lead || qualification?.category !== 'A' ||
     lead.intent_score === null || lead.intent_score < minimum ||
     [
       'won',
@@ -33,7 +35,7 @@ export async function priorityLead(owner: string, id: string, minimum: number) {
   )
     return null
   const stored = buyerSchema.safeParse(lead.buyer_intelligence)
-  const intel = stored.success ? stored.data : assessBuyer(lead)
+  const intel = stored.success ? stored.data : { ...assessBuyer(lead), qualification }
   if (intel.availability.state === 'closed') return null
   if (
     !stored.success ||
@@ -46,8 +48,11 @@ export async function priorityLead(owner: string, id: string, minimum: number) {
       .update({ buyer_intelligence: intel })
       .eq('id', id)
       .eq('user_id', owner)
+      .eq('status', lead.status)
+      .filter('buyer_intelligence', 'eq', JSON.stringify(lead.buyer_intelligence))
+      .select('id').maybeSingle()
     if (save.error) throw save.error
-    if (availability.state === 'closed') return null
+    if (!save.data || availability.state === 'closed') return null
   }
   return {
     lead_id: id,
@@ -57,18 +62,18 @@ export async function priorityLead(owner: string, id: string, minimum: number) {
     workspace_url: siteOrigin() + '/app/leads/' + id,
     intent_score: lead.intent_score,
     buyer_quality: intel.quality_score,
-    request_type: intel.request_type,
-    evidence: intel.evidence.request,
+    request_type: 'hiring' as const,
+    evidence: qualification.excerpt,
     posted_at: lead.posted_at,
     detected_at: lead.created_at,
     availability: intel.availability,
     summary:
-      requestLabels[intel.request_type] +
+      requestLabels.hiring +
       ' · ' +
       lead.intent_score +
       '/100 intent. ' +
-      (intel.evidence.request
-        ? '“' + intel.evidence.request + '”'
+      (qualification.excerpt
+        ? '“' + qualification.excerpt + '”'
         : lead.intent_reason),
   }
 }

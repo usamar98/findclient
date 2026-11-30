@@ -1,0 +1,6 @@
+.lead-qualification { margin: .5rem 0; font-size: .88rem; color: var(--cf-text); }
+.lead-qualification summary { width: fit-content; cursor: pointer; font-weight: 600; }
+.lead-qualification dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .45rem 1rem; margin: .65rem 0; }
+.lead-qualification dl div { display: flex; justify-content: space-between; gap: .4rem; border-bottom: 1px solid var(--cf-line); }
+.lead-qualification dt { color: var(--cf-muted); }
+.lead-qualification dd { margin: 0; font-variant-numeric: tabular-nums; }

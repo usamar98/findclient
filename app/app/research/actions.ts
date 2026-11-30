@@ -108,7 +108,7 @@ export async function findFreshPosts(_previous: ResearchState, form: FormData): 
   const ordered = batches.flat().sort((a, b) => input.sources.indexOf(a.source) - input.sources.indexOf(b.source))
   const result = researchSnapshot(q, minutes, ordered)
   result.durationMs = Math.round(performance.now() - started)
-  const jobs = result.posts.filter(post => post.kind === 'hiring')
+  const jobs = result.posts.filter(post => post.kind === 'hiring' || post.kind === 'opportunity')
   const tracking = await getJobTracking(jobs)
   const proofs = Object.fromEntries(jobs.map(job => [job.url, jobTrackingProof(job)]))
   return { result, tracking, proofs }

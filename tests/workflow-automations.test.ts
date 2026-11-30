@@ -10,12 +10,12 @@ test('rules combine matching actions and proposal workflows stop at a booked cal
   const owner = randomUUID(), member = randomUUID(), other = randomUUID(), niche = randomUUID()
   const rows = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql,params)).rows
   const count = async (sql: string, params: unknown[] = []) => (await rows<{n:number}>(sql,params))[0].n
-  const lead = async (source: string, score: number, body: string) => {
+  const lead = async (source: string, score: number, body: string, category = 'A') => {
     const id = randomUUID(), title = 'Looking to hire a designer'
     const intel = assessBuyer({ title, body, url:'https://example.com/post', posted_at:new Date().toISOString() })
     await rows(`insert into leads(id,user_id,niche_id,source,url,title,body,posted_at,intent_score,intent_reason,buyer_intelligence)
       values($1,$2,$3,$4,$5,$6,$7,now(),$8,'Seeking help',$9)`,
-    [id,owner,niche,source,'https://example.com/'+id,title,body,score,JSON.stringify(intel)])
+    [id,owner,niche,source,'https://example.com/'+id,title,body,score,JSON.stringify({...intel, qualification: {category}})])
     return id
   }
   const asUser = async (id: string) => {
@@ -46,6 +46,8 @@ test('rules combine matching actions and proposal workflows stop at a booked cal
       assert.equal(await count("select count(*)::int n from notifications where payload->>'id'=$1",[id]),0)
     }
     const early = await lead('hn',85,'Our budget is $500.')
+    const possible = await lead('hn',99,'Our budget is $500.', 'B')
+    assert.equal(await count("select count(*)::int n from notifications where payload->>'id'=$1",[possible]),0)
     const higher = await lead('hn',95,'Our budget is $500.')
     for (const id of [early,higher]) {
       assert.equal((await rows<{assignee_id:string}>('select assignee_id from leads where id=$1',[id]))[0].assignee_id,member)
@@ -73,7 +75,7 @@ test('rules combine matching actions and proposal workflows stop at a booked cal
       assert.equal(reserved.state,'reserved')
       const body = 'Our budget is $500.', title = 'Looking to hire a developer', posted = new Date().toISOString()
       const payload = {niche_id:niche,url,title,body,source:'hn',posted_at:posted,intent_reason:'Looking to hire',intent_score:83,
-        problem_summary:'A new store',buyer_intelligence:assessBuyer({url,title,body,posted_at:posted})}
+        problem_summary:'A new store',buyer_intelligence:{...assessBuyer({url,title,body,posted_at:posted}),qualification:{category:'A'}}}
       await rows('select finalize_scan_score($1,$2,$3)',[owner,key.id,JSON.stringify(payload)])
       const [saved] = await rows<{id:string}>('select id from leads where url=$1',[url])
       const [event] = await rows<{id:string}>("select id from notifications where kind='rule_draft' and payload->>'id'=$1",[saved.id])

@@ -48,6 +48,18 @@ export function postBody(value: string) {
   )
   return plain(withLinks)
 }
+export function originalPostUrl(source: string, value: string): string | null {
+  if (!URL.canParse(value)) return null
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return null
+  // WordPress uses these fragments as the identity of an individual reply.
+  if (!(source === 'forums' && url.hostname === 'wordpress.org' && /^#post-\d+$/.test(url.hash))) url.hash = ''
+  for (const key of Array.from(url.searchParams.keys())) {
+    if (/^utm_|^(fbclid|gclid|ref_src)$/i.test(key)) url.searchParams.delete(key)
+  }
+  return url.href.length <= 2000 ? url.href : null
+}
+
 export function cleanPosts(posts: NormalizedPost[], since: Date) {
   const result = new Map<string, NormalizedPost>()
   for (const post of posts) {
@@ -59,24 +71,14 @@ export function cleanPosts(posts: NormalizedPost[], since: Date) {
     const time = Date.parse(post.posted_at)
     if (!Number.isFinite(time) || time < since.getTime() || time > Date.now())
       continue
-    let url: URL
-    try {
-      url = new URL(post.url)
-    } catch {
-      continue
-    }
-    if (url.protocol !== 'https:' || url.username || url.password || url.port) continue
-    if (!(post.source === 'forums' && url.hostname === 'wordpress.org' &&
-      /^#post-\d+$/.test(url.hash))) url.hash = ''
-    for (const k of Array.from(url.searchParams.keys()))
-      if (/^utm_|^(fbclid|gclid|ref_src)$/i.test(k)) url.searchParams.delete(k)
+    const url = originalPostUrl(post.source, post.url)
     const title = plain(post.title).slice(0, 350)
-    if (!title || url.href.length > 2000) continue
-    result.set(url.href, {
+    if (!title || !url) continue
+    result.set(url, {
       ...post,
       ...(calendarDate && { posted_precision: 'day' as const }),
       title,
-      url: url.href,
+      url,
       body: postBody(post.body).slice(0, 4500),
       author: plain(post.author).slice(0, 120),
       posted_at: new Date(time).toISOString(),

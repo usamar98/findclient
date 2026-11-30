@@ -1,137 +1,131 @@
 import Link from 'next/link'
-import { buildMetadata, absolute, siteConfig } from '@/lib/seo'
+import { Suspense } from 'react'
+import { absolute, buildMetadata, siteConfig } from '@/lib/seo'
 import { organization } from '@/lib/brand'
+import { customerStories } from '@/lib/customer-stories'
 import { homeFaq } from '@/lib/marketing-faq'
-import { dailySourceNames } from '@/lib/platform-guide'
-import { researchSources } from '@/lib/research-catalog'
-import { shopifySnapshot } from '@/lib/demo-snapshot'
-import { DiscoveryHero, SourceExamples } from '@/components/marketing/home-discovery'
-import { PublicSearch } from '@/components/marketing/public-search'
+import { researchSourceLabels } from '@/lib/research-catalog'
+import { getHomeOpportunities } from '@/lib/home-opportunities'
+import { HomeOpportunities } from '@/components/marketing/home-opportunities'
 import { Offers } from '@/components/marketing/offers'
 import { JsonLd, FAQ } from '@/components/marketing/seo'
 import { TelegramJobCard } from '@/components/telegram-job-card'
+import { telegramStartUrl } from '@/lib/telegram-entry'
 import './home.css'
 
 export const dynamic = 'force-dynamic'
 
 export function generateMetadata() {
-  return buildMetadata({
-    title: siteConfig.title,
-    description: siteConfig.description,
-    path: '/',
-  })
+  return buildMetadata({ title: siteConfig.title, description: siteConfig.description, path: '/' })
 }
 
 const steps = [
-  { title: 'Choose where to look', text: 'Save the service you sell and the phrases buyers use. You can watch specific subreddits or individual Hacker News hiring threads.' },
-  { title: 'Read the buyer’s own words', text: 'The intent score tells you how closely a post matches your service. The buyer quality score highlights clues such as a stated budget, a business website or a deadline.' },
-  { title: 'Write a reply in your voice', text: 'Add your portfolio and a few replies you’ve written so drafts use your phrasing. Edit the reply, then open the original post and decide what to send.' },
+  ['Select your service', 'Save the work you want to sell and the words your buyers use. Choose the communities you want to follow.'],
+  ['Receive relevant leads', 'Enable alerts for explicit hiring requests. Review possible projects separately and check the buyer’s words, posting date and budget.'],
+  ['Contact the buyer', 'Follow the application instructions on the original post. Edit your pitch, send it yourself and set a follow-up in your inbox.'],
+]
+const agencyCases = [
+  { name: 'Shopify agencies', work: 'Theme development and store migrations', detail: 'Look for a merchant with a named store, a checkout problem or a launch date. Use the brief to scope the first deliverable.', slug: 'shopify-developers' },
+  { name: 'Web design agencies', work: 'Redesigns and new website builds', detail: 'Spot businesses asking for a redesign, a Webflow build or a landing page. Check who owns the project and which pages need work.', slug: 'web-designers' },
+  { name: 'SEO agencies', work: 'Technical SEO and organic growth', detail: 'Find teams looking for an audit, migration support or ongoing search work. Shape your proposal around the site and the problem they describe.', slug: 'seo-freelancers' },
 ]
 
+async function SupportedPlatforms() {
+  const { sources } = await getHomeOpportunities()
+  const available = sources.filter(item => item.available)
+  return <>
+    {available.length ? <><p>These public sources responded during the latest opportunity check.</p>
+      <ul className="cf-source-list">{available.map(({ source }) => <li key={source}>{researchSourceLabels[source]}</li>)}</ul></>
+      : <p>We couldn’t confirm a responding public source on the latest check.</p>}
+    <Link href="/platforms">Read the platform and freshness guide <span aria-hidden="true">↗</span></Link>
+  </>
+}
+
 export default function Home() {
-  return (
-    <main className="cf-home">
-      <DiscoveryHero />
-      <section className="cf-home-section cf-directory" id="try-search">
-        <div className="cf-section-intro">
-          <h2>Who is asking for help?</h2>
-          <p>Browse example requests from eight community sources. Open a card to read the brief and a suggested first reply, or <Link href="/find-clients">explore guides for your service</Link>.</p>
+  return <main className="cf-home">
+    <section className="cf-benefit-hero" aria-labelledby="home-title">
+      <div className="cf-hero-inner">
+        <h1 id="home-title">Find your next client <span>before your competitors do.</span></h1>
+        <p className="cf-benefit-lede">Discover businesses actively looking for developers, designers and digital agencies.</p>
+        <p className="cf-benefit-explainer">Lead To Client monitors public hiring requests, identifies relevant opportunities and sends you alerts so you can spend less time searching and more time closing deals.</p>
+        <div className="cf-benefit-actions">
+          <a className="cf-action-primary" href="#opportunities">Explore free leads <span aria-hidden="true">→</span></a>
+          <a className="cf-action-secondary" href="#walkthrough"><span aria-hidden="true">▷</span> Watch how it works</a>
         </div>
-        <SourceExamples />
-        <details className="cf-search-live">
-          <summary>Search public discussions <span aria-hidden="true">↗</span></summary>
-          <PublicSearch initial={shopifySnapshot} initialLabel="Saved Shopify Community discussions · 23 November 2026" />
-        </details>
-        <div className="cf-paid-research">
-          <h3>Where can I find paid freelance work?</h3>
-          <div>
-            <p>Browse <Link href="/app/jobs">jobs from the past 24 hours</Link> across {dailySourceNames}.</p>
-            <p>See when a job was posted and when Lead To Client first found it. Open the original listing to check the terms and apply.</p>
-            <Link href="/platforms">See all {researchSources.length} sources and how post age is measured <span aria-hidden="true">↗</span></Link>
-          </div>
-        </div>
-        <TelegramJobCard>
-          <Link href="/app/settings#telegram-alerts">Connect your workspace</Link>
-        </TelegramJobCard>
-      </section>
-      <section className="cf-workflow-band" id="how-it-works">
-        <div className="cf-home-section">
-          <div className="cf-section-intro">
-            <h2>How Lead To Client works</h2>
-            <Link href="/how-it-works">Explore the workflow <span aria-hidden="true">↗</span></Link>
-          </div>
-          <ol className="cf-workflow-grid">
-            {steps.map((step, i) => (
-              <li key={step.title}>
-                <div aria-hidden="true" className={'cf-step-art cf-step-art-' + i}>
-                  {i === 0 && <div className="cf-mini-niche"><small>Track a skill</small><b>Web design</b><span>+ Landing pages</span><span>+ Redesign</span></div>}
-                  {i === 1 && <div className="cf-mini-score"><div><small>Example intent score</small><b>86<span> / 100</span></b></div><i /></div>}
-                  {i === 2 && <div className="cf-mini-draft"><small>Personal pitch</small><b>I can help with the first screen.</b><span>▌</span></div>}
-                </div>
-                <div className="cf-step-copy"><h3>{step.title}</h3><p>{step.text}</p></div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-      <section className="cf-home-section" aria-labelledby="lead-to-proposal">
-        <div className="cf-section-intro"><h2 id="lead-to-proposal">From a freelance lead to a client proposal</h2></div>
-        <div className="cf-proposal-story">
-          <figure className="cf-lead-example">
-            <figcaption>Example Shopify request</figcaption>
-            <blockquote>“Our booking page is hard to use on phones. We have $800 to fix it before Friday. Can anyone help?”</blockquote>
-            <dl>
-              <dt>Why reply?</dt><dd>The merchant names the page, the budget and the deadline.</dd>
-              <dt>Website audit finding</dt><dd>The booking page is missing its mobile viewport setting.</dd>
-              <dt>A possible first reply</dt><dd>“I’d start with the viewport setting so the page fits a phone screen. Then I’d test the booking form on an iPhone and an Android. Which step gives your customers trouble?”</dd>
-            </dl>
-            <Link href="/blog/how-to-qualify-freelance-leads">How to qualify a freelance lead <span aria-hidden="true">↗</span></Link>
-          </figure>
-          <div className="cf-proposal-details">
-            <div><h3>Website audits for your pitch</h3><p>When a lead includes a public website, check its speed, search metadata and mobile layout. A completed audit gives your reply a specific issue to discuss with the owner.</p></div>
-            <div><h3>Branded proposals with open tracking</h3><p>Set the scope, packages, prices and timeline. Share a link your client can open without an account, or download the PDF. See when the link was first and last opened.</p>
-              <Link href="/tools/proposal-generator">Try the free proposal outline generator <span aria-hidden="true">↗</span></Link></div>
-            <div><h3>A shared inbox for your agency</h3><p>Assign the lead to a teammate and set a follow-up reminder. When you book a call or win the work, update the deal. Your pipeline totals the value of deals you mark won.</p></div>
-          </div>
-        </div>
-      </section>
-      <Offers />
-      <div className="cf-home-section cf-faq"><FAQ items={homeFaq} />
-        <Link href="/faq">Read the freelance lead generation FAQ <span aria-hidden="true">↗</span></Link>
-        <aside id="workspace-preview" className="cf-workspace-preview" aria-labelledby="workspace-preview-title">
-          <h2 id="workspace-preview-title">What you can automate in your workspace</h2>
-          <ul>
-            <li>Run a saved search on demand with a credit cap and a receipt for each source. Set monthly search budgets and reserve credits for replies.</li>
-            <li>Use rules to assign promising leads, prepare reply drafts or send a Telegram alert. Get notified when a proposal link is first opened and review a follow-up draft later.</li>
-            <li>Compare replies, booked calls, won revenue and credits spent by platform or saved search.</li>
-          </ul>
-        </aside>
+        <p className="cf-benefit-line">Find opportunities. Qualify buyers. Send better pitches.</p>
+        <p className="cf-benefit-assurance">No commission on your projects. No automated spam. You stay in control.</p>
       </div>
-      <JsonLd
-        data={{
-          '@context': 'https://schema.org',
-          '@graph': [
-            organization,
-            {
-              '@type': 'WebSite',
-              '@id': absolute('/#website'),
-              name: 'Lead To Client',
-              url: absolute('/'),
-              publisher: { '@id': absolute('/#organization') },
-              inLanguage: 'en',
-            },
-            {
-              '@type': 'WebPage',
-              '@id': absolute('/#webpage'),
-              url: absolute('/'),
-              name: siteConfig.title,
-              description: siteConfig.description,
-              isPartOf: { '@id': absolute('/#website') },
-              mainEntity: { '@id': absolute('/#app') },
-            },
-          ],
-        }}
-      />
-    </main>
-  )
+    </section>
+
+    <div id="try-search">
+      <HomeOpportunities />
+    </div>
+
+    <section className="cf-demo-band" id="walkthrough" aria-labelledby="demo-title">
+      <div className="cf-home-section cf-demo-layout">
+        <div><h2 id="demo-title">See a lead go from search to follow-up.</h2>
+          <p>Watch the 45-second product walkthrough. It uses a demonstration workspace to show how to check a listing, apply on the original site and track your next step.</p></div>
+        <video controls playsInline preload="none" poster="/walkthrough/preview.jpg" width="1600" height="900" aria-label="Lead To Client product walkthrough">
+          <source src="/walkthrough/lead-to-client.mp4" type="video/mp4" />
+          <track kind="captions" src="/walkthrough/lead-to-client.vtt" srcLang="en" label="English" default />
+          <a href="/walkthrough/lead-to-client.mp4">Download the walkthrough</a>
+        </video>
+      </div>
+    </section>
+
+    <section className="cf-home-section cf-separated" id="how-it-works" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <ol className="cf-steps">{steps.map(([title, text]) => <li key={title}><h3>{title}</h3><p>{text}</p></li>)}</ol>
+      {telegramStartUrl('jobs') && <TelegramJobCard><Link href="/app/settings#telegram-alerts">Connect your workspace</Link></TelegramJobCard>}
+    </section>
+
+    <section className="cf-home-section cf-separated cf-section-split" aria-labelledby="platform-title">
+      <h2 id="platform-title">Supported platforms</h2>
+      <div><Suspense fallback={<p>Checking source availability…</p>}><SupportedPlatforms /></Suspense></div>
+    </section>
+
+    <section className="cf-home-section cf-separated" aria-labelledby="use-cases-title">
+      <h2 id="use-cases-title">Where agencies find their next brief</h2>
+      <div className="cf-agency-cases">{agencyCases.map(item => <article key={item.slug}>
+        <h3><Link href={'/find-clients/' + item.slug}>{item.name} <span aria-hidden="true">↗</span></Link></h3>
+        <strong>{item.work}</strong><p>{item.detail}</p></article>)}</div>
+    </section>
+
+    <section className="cf-home-section cf-separated cf-section-split" id="customer-results" aria-labelledby="customer-title">
+      <h2 id="customer-title">Customer results and case studies</h2>
+      <div>{customerStories.length ? customerStories.map(story => <article className="cf-customer-story" key={story.source}>
+        <h3>{story.project}</h3><p>{story.outcome}</p>
+        <figure><blockquote>{story.quote}</blockquote><figcaption>{story.customer}</figcaption></figure>
+        <a href={story.source}>Read the original customer story <span aria-hidden="true">↗</span></a>
+      </article>) : <article className="cf-customer-story">
+        <p className="cf-case-credit">Founder case study · Archived hiring request</p>
+        <h3>What DevisedLabs wanted from a frontend consultant</h3>
+        <p>On May 1, 2020, DevisedLabs asked for help diagnosing slow websites and writing reports for its clients. Usama’s breakdown shows how a freelancer could use a sample performance report to answer that brief.</p>
+        <div className="cf-case-links">
+          <a href="https://news.ycombinator.com/item?id=23044835">Original hiring request <span aria-hidden="true">↗</span></a>
+          <a href="https://medium.com/@otherusama/how-to-find-fresh-freelance-leads-worth-replying-to-2c25216a6d0d">Read Usama’s case study <span aria-hidden="true">↗</span></a>
+        </div>
+      </article>}
+        <p>Track replies, booked calls and won projects in your own workspace.</p>
+        <Link href="/app/results?group=platform">View your results by platform <span aria-hidden="true">↗</span></Link>
+      </div>
+    </section>
+
+    <Offers />
+
+    <div className="cf-home-section cf-separated cf-home-faq">
+      <FAQ items={homeFaq} title="Frequently asked questions" />
+      <div className="cf-faq-links"><Link href="/faq">Read all questions</Link><Link href="/contact">Contact billing support</Link><Link href="/terms">Terms of service</Link></div>
+    </div>
+
+    <section className="cf-final-cta" aria-labelledby="final-title">
+      <h2 id="final-title">Find your next opportunity</h2>
+      <a className="cf-action-primary" href="#opportunities">Explore free leads <span aria-hidden="true">→</span></a>
+    </section>
+    <JsonLd data={{ '@context': 'https://schema.org', '@graph': [
+      organization,
+      { '@type': 'WebSite', '@id': absolute('/#website'), name: siteConfig.name, url: absolute('/'), publisher: { '@id': absolute('/#organization') }, inLanguage: 'en' },
+      { '@type': 'WebPage', '@id': absolute('/#webpage'), url: absolute('/'), name: siteConfig.title, description: siteConfig.description, isPartOf: { '@id': absolute('/#website') }, mainEntity: { '@id': absolute('/#app') } },
+    ] }} />
+  </main>
 }

@@ -6,6 +6,8 @@ import { LeadPipeline } from '@/components/workspace/lead-pipeline'
 import { ProposalActions } from '@/components/workspace/proposal-actions'
 import { SiteAudit } from '@/components/workspace/site-audit'
 import { posterWebsite } from '@/lib/site-audit/target'
+import { storedLeadQualification } from '@/lib/lead-qualification-schema'
+import { Qualification } from '@/components/workspace/qualification'
 import { researchSourceLabels, type ResearchSourceId } from '@/lib/research-catalog'
 export const maxDuration = 100
 export default async function Detail({
@@ -21,6 +23,7 @@ export default async function Detail({
   ])
   if (audit.error || drafts.error) throw new Error('Unable to load lead details.')
   const scored = lead.intent_score !== null
+  const qualification = storedLeadQualification(lead.buyer_intelligence)
   return (
     <>
       <Link href="/app/inbox">Lead inbox</Link>
@@ -33,6 +36,7 @@ export default async function Detail({
         </a>
       </p>
       {lead.problem_summary && <p>{lead.problem_summary}</p>}
+      {qualification && <Qualification value={qualification} />}
       {lead.score_method === 'local' && <p>Intent was estimated from the wording of the original post using local rules. This assessment used zero scoring credits.</p>}
       <details className="panel">
         <summary>Read original request</summary>

@@ -217,7 +217,7 @@ export function NicheEditor({
               value={score}
               onChange={(e) => setScore(Number(e.target.value))}
             />
-            <small>Only posts at or above this score can enter the inbox. Scoring a post uses one credit even if it falls below the minimum.</small>
+            <small>Saved scans add hiring requests and possible leads at or above this score to your inbox. AI assessment uses one credit, including for posts below your minimum. Browse lower-scoring opportunities in Live Research.</small>
           </label>
           <label className="check">
             <input

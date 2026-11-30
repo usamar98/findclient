@@ -4,12 +4,13 @@ import { admin } from './db/admin'
 import { missingDatabaseResource } from './db/missing-resource'
 import type { ScanJob } from './db/schema'
 import { adapters, providerKey, type NormalizedPost } from './sources'
-import { scoreIntent } from './ai'
+import { describeLead } from './ai'
 import { nicheSchema } from './niche'
-import { assessBuyer, closedRequest } from './lead-intelligence'
+import { assessBuyer, buyerSchema, closedRequest } from './lead-intelligence'
 import { verifyLeadSource } from './verify-lead-source'
-import { evaluateScanPost, type ScoringIssue } from './scan-scoring'
-import { ProviderBackoff } from './sources/shared'
+import { evaluateScanPost, scanQualification, type ScoringIssue } from './scan-scoring'
+import { qualificationLabels, qualifyLead } from './lead-qualification'
+import { ProviderBackoff, sourceIds } from './sources/shared'
 import { inPublicationWindow, maxJobAgeMs } from './research-windows'
 
 class SourceRequestFailed extends Error {}
@@ -142,6 +143,8 @@ async function runJob(job: ScanJob, deadline: number) {
       return { scored, inserted, outcome: localReason ? 'continuing_local_' + localReason : 'continuing' }
     }
     if (recorded.has(post.url)) continue
+    const qualification = scanQualification(post, niche)
+    if (qualification.category === 'C' || qualification.category === 'D') continue
     const key =
       'score:' +
       createHash('sha256')
@@ -157,7 +160,7 @@ async function runJob(job: ScanJob, deadline: number) {
       break
     }
     try {
-      const evaluated = await evaluateScanPost(post, niche, providerIssue, () => scoreIntent(post, niche.skill, niche.keywords, feedback.data))
+      const evaluated = await evaluateScanPost(post, niche, providerIssue, () => describeLead(post, niche.skill, niche.keywords, feedback.data), qualification)
       const { issue, rating } = evaluated
       if (issue) {
         if (!providerIssue) console.warn('Scan scoring used text evidence', { job: job.id, source, reason: issue })
@@ -183,13 +186,13 @@ async function runJob(job: ScanJob, deadline: number) {
               problem_summary: rating.problem_summary,
               budget_signal: rating.budget_signal,
               urgency: rating.urgency,
-              buyer_intelligence: assessBuyer(
+              buyer_intelligence: { ...assessBuyer(
                 post,
                 rating,
                 verification.accountCreated,
                 verification.availability,
                 verification.profileSite,
-              ),
+              ), qualification },
             }
           : null
       if (issue) {
@@ -235,24 +238,40 @@ export async function runEngine(enqueue = true, runId?: string) {
       service.rpc('enqueue_scans'),
       service
         .from('leads')
-        .select('id,title,body,url,posted_at')
-        .is('buyer_intelligence', null)
+        .select('id,source,title,author,body,url,posted_at,niche_id,buyer_intelligence')
+        .is('buyer_intelligence->qualification', null)
+        .not('niche_id', 'is', null)
+        .in('source', sourceIds)
+        .in('score_method', ['ai', 'local'])
         .not('intent_score', 'is', null)
-        .order('created_at', { ascending: false })
+        .order('posted_at', { ascending: false })
         .limit(25),
     ])
     if (enqueueResult.error) throw enqueueResult.error
     if (legacy.error) throw legacy.error
-    const saved = await Promise.all(
-      legacy.data.map((lead) =>
-        service
-          .from('leads')
-          .update({ buyer_intelligence: assessBuyer(lead) })
-          .eq('id', lead.id)
-          .is('buyer_intelligence', null),
-      ),
-    )
-    for (const write of saved) if (write.error) throw write.error
+    if (legacy.data.length) {
+      const nicheIds = [...new Set(legacy.data.flatMap(lead => lead.niche_id ? [lead.niche_id] : []))]
+      const niches = await service.from('niches').select('id,skill,keywords').in('id', nicheIds)
+      if (niches.error) throw niches.error
+      const byId = new Map(niches.data.map(niche => [niche.id, niche]))
+      await Promise.all(legacy.data.map(async lead => {
+        const source = sourceIds.find(value => value === lead.source)
+        const niche = lead.niche_id && byId.get(lead.niche_id)
+        if (!source || !niche) return
+        const previous = lead.buyer_intelligence
+        const stored = buyerSchema.safeParse(previous)
+        const qualification = qualifyLead({ ...lead, source, author: lead.author ?? '' }, [niche.skill, ...niche.keywords], {
+          closed: stored.success && stored.data.availability.state === 'closed',
+        })
+        const intelligence = { ...assessBuyer(lead), ...(previous && typeof previous === 'object' ? previous : {}), qualification }
+        // Insert triggers create alerts; updating only assessment fields preserves CRM history and billing.
+        const update = service.from('leads').update({ buyer_intelligence: intelligence,
+          intent_score: qualification.score, intent_reason: qualificationLabels[qualification.category] }).eq('id', lead.id)
+        const saved = previous === null ? await update.is('buyer_intelligence', null)
+          : await update.filter('buyer_intelligence', 'eq', JSON.stringify(previous))
+        if (saved.error) throw saved.error
+      }))
+    }
     stats.queued = enqueueResult.data ?? 0
   }
   const deadline = Date.now() + 45000

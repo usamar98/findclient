@@ -19,6 +19,14 @@ test('tracking accepts only the signed source listing and safe original link', (
   assert.equal(verifiedTrackingJob(listing, '', 'unit-test'), null)
   const unsafe = { ...listing, url: 'javascript:alert(0)' }
   assert.equal(verifiedTrackingJob(unsafe, signTrackingJob(unsafe, 'unit-test'), 'unit-test'), null)
+  const possible: TrackableJob = { ...listing, qualification: { category: 'B', score: 65, excerpt: 'Recommend an agency?',
+    signals: { intent: 15, service: 25, freshness: 15, budget: 0, business: 10, application: 0 } } }
+  const signed = signTrackingJob(possible, 'unit-test')
+  assert.deepEqual(verifiedTrackingJob(possible, signed, 'unit-test'), possible)
+  for (const overrides of [{ category: 'A' }, { score: 91 }, { excerpt: 'Replacement evidence' }]) {
+    assert.equal(verifiedTrackingJob({ ...possible, qualification: { ...possible.qualification, ...overrides } }, signed, 'unit-test'), null)
+  }
+  assert.equal(verifiedTrackingJob(possible, proof, 'unit-test'), null)
 })
 
 test('tracking reuses personal inbox rows and preserves application history and follow-ups', async () => {
@@ -64,6 +72,13 @@ test('tracking reuses personal inbox rows and preserves application history and 
     assert.deepEqual(await track(owner, listing, true), applied)
     assert.deepEqual((await db.query('select status,niche_id,intent_score,score_method from leads')).rows,
       [{ status: 'saved', niche_id: null, intent_score: null, score_method: 'manual' }])
+    const rating = { category: 'B', score: 65, excerpt: 'Can you recommend an agency?',
+      signals: { intent: 15, service: 25, freshness: 15, budget: 0, business: 10, application: 0 } } as const
+    await track(owner, { ...listing, qualification: rating }, false)
+    assert.deepEqual((await db.query("select buyer_intelligence->'qualification' as qualification from leads where id=$1",[first.id])).rows,
+      [{ qualification: rating }])
+    const excluded = { ...listing, url: listing.url + '6', qualification: { ...rating, category: 'D' } } as const
+    assert.equal(await track(owner, excluded, false), undefined)
     await db.exec('select queue_digests()')
     assert.deepEqual((await db.query("select kind from notifications where kind <> 'welcome'")).rows, [])
     assert.deepEqual((await db.query('select lead_id from lead_site_audits')).rows, [])
@@ -82,6 +97,18 @@ test('tracking reuses personal inbox rows and preserves application history and 
     assert.ok(tracked.applied_at)
     assert.deepEqual((await db.query(`select title,status,intent_score,score_method,follow_up_on=current_date+1 as due
       from leads where id=$1`, [legacyId])).rows, [{title:'Existing lead',status:'replied',intent_score:82,score_method:'ai',due:true}])
+
+    // Adding the rubric to an older, still-new scan must not replay insert-time
+    // assignment, automatic drafts, or alerts.
+    const earlier = await db.query<{id: string}>(`insert into leads(user_id,niche_id,source,url,title,posted_at,intent_score,intent_reason,status,assignee_id)
+      values ($1,$2,'hn',$3,'Earlier scan',now(),62,'Earlier scoring','new',$4) returning id`, [owner,niche,listing.url + '71',member])
+    const updated = { ...rating, category: 'A', score: 80, signals: { ...rating.signals, intent: 30 } }
+    await db.query(`update leads set buyer_intelligence=$1,intent_score=$2 where id=$3`,
+      [JSON.stringify({qualification:updated}),updated.score,earlier.rows[0].id])
+    assert.deepEqual((await db.query('select status,assignee_id,intent_score from leads where id=$1', [earlier.rows[0].id])).rows,
+      [{status:'new',assignee_id:member,intent_score:80}])
+    assert.deepEqual((await db.query("select kind from notifications where payload->>'id'=$1", [earlier.rows[0].id])).rows, [])
+    assert.deepEqual((await db.query('select id from responses')).rows, [])
 
     const memberSave = await track(member, listing, false)
     assert.notEqual(memberSave.id, first.id)

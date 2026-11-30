@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { JobActions } from '@/components/workspace/job-actions'
+import { Qualification } from '@/components/workspace/qualification'
 import { getDailyJobs } from '@/lib/daily-jobs'
 import { requireUser } from '@/lib/db/server'
 import { getJobTracking, jobTrackingProof } from '@/lib/job-tracking'
@@ -42,6 +43,8 @@ function coverageLabel(source: ResearchSource) {
 async function Results({ filters }: { filters: Filters }) {
   const result = await getDailyJobs(filters.query, filters.source, filters.minutes)
   const { sources, posts: jobs } = result
+  const hiring = jobs.filter(post => post.kind === 'hiring').length
+  const possible = jobs.length - hiring
   const pages = Math.max(1, Math.ceil(jobs.length / perPage))
   const page = Math.min(filters.page, pages)
   const visible = jobs.slice((page - 1) * perPage, page * perPage)
@@ -53,7 +56,7 @@ async function Results({ filters }: { filters: Filters }) {
 
   return <>
     <div className="daily-result-heading">
-      <h2>{checked ? jobs.length + (jobs.length === 1 ? ' opening' : ' openings') : 'No results available'}</h2>
+      <h2>{checked ? hiring + (hiring === 1 ? ' opening' : ' openings') : 'No results available'}{possible > 0 && <> · {possible} possible {possible === 1 ? 'lead' : 'leads'}</>}</h2>
       <span>Checked <time dateTime={result.checkedAt}>{postedTime.format(new Date(result.checkedAt))} UTC</time></span>
     </div>
     <details className="daily-coverage" open={!jobs.length}>
@@ -74,6 +77,7 @@ async function Results({ filters }: { filters: Filters }) {
               <span>{researchSourceLabels[job.source]}{job.author && ' · ' + job.author}</span>
             </div>
             <h3><a href={job.url} target="_blank" rel="noopener noreferrer">{job.title}<span aria-hidden="true"> ↗</span></a></h3>
+            <Qualification value={job.qualification} />
             <div className="daily-job-times">
               <span>Posted <time dateTime={job.posted_at}>{postedTime.format(new Date(job.posted_at))} UTC</time></span>
               {job.first_found_at
@@ -124,7 +128,7 @@ export default async function Jobs({ searchParams }: {
   }
   return <div className="daily-jobs">
     <div className="work-title-row"><h1>Jobs from the last 24 hours</h1></div>
-    <p>Browse freelance contracts, cash bounties and hiring posts, newest first. Apply on the original listing, then mark the job as applied to track your follow-up.</p>
+    <p>Find freelance contracts, paid bounties and buyer requests. Explicit hiring requests appear first, followed by possible opportunities. Open the original post or save it to your inbox.</p>
     <form className="panel daily-filter" action="/app/jobs">
       <label>Search jobs<input type="search" name="q" placeholder="Skill or job title" maxLength={100} defaultValue={filters.query} /></label>
       <label>Posted within<select name="window" defaultValue={filters.minutes}>

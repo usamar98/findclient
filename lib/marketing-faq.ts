@@ -34,7 +34,15 @@ const publishing = qa(
 )
 const intentScore = qa(
   'What does the minimum intent score mean for a freelance lead?',
-  'Intent is a 0–100 estimate of how closely a post signals demand for your service. Set a minimum in your saved search to control which scored leads enter the inbox. Open a scored lead to read the reason and compare it with the buyer’s original words.',
+  'A post can earn up to 30 points for intent to hire, 25 for service fit, 15 for freshness, 15 for payment evidence, 10 for business context and 5 for a way to apply. Your saved search can set a minimum score. An alert also requires an explicit hiring request.',
+)
+const qualified = qa(
+  'How do you tell a hiring request from a support question?',
+  'An explicit request to hire gets the highest priority and is eligible for alerts. A buyer asking for an agency recommendation appears as a possible lead. General technical discussions are hidden by default. Closed requests, duplicates, spam and people advertising their own services are excluded from the qualified feed.',
+)
+const refunds = qa(
+  'How do billing and refund requests work?',
+  'Lifetime access is a one-time payment. For a refund request, contact support with your account email and Stripe receipt reference so the team can review the purchase. The terms and the price shown at checkout apply.',
 )
 const creditCost = qa(
   'How many freelance leads can I research with 150 credits?',
@@ -165,6 +173,7 @@ export const faqGroups: FaqGroup[] = [
       qa('What makes a freelance lead worth replying to?',
         'Look for a specific deliverable, a person able to hire and evidence that the project is current. A deadline, budget or named business can help. Before replying, open the thread to see whether the work is still available and how the buyer wants to be contacted.'),
       intentScore,
+      qualified,
       qa('How can I reduce low-quality matches?',
         'Raise the minimum intent score in the saved search, tighten phrases that pull in general discussions and add exclusions for repeated false matches. Check the evidence on a scored lead and use the match feedback control to tell Lead To Client what was useful.'),
       qa('What does the buyer quality score measure?',
@@ -235,6 +244,7 @@ export const faqGroups: FaqGroup[] = [
       lifetimeOffer,
       carryOver,
       creditPacks,
+      refunds,
       qa('Can I cap scoring costs and save credits for replies?',
         'Set a credit cap before a manual scan. Under Scans you can also set a monthly scoring limit for a saved service and reserve credits for replies. When a scan reaches its cap, matched leads remain in the inbox and additional automatic reply drafts are skipped.'),
       qa('Why does a scored lead sometimes use zero credits?',
@@ -243,7 +253,7 @@ export const faqGroups: FaqGroup[] = [
   },
 ]
 
-export const homeFaq = [reddit, publishing, creditCost]
+export const homeFaq = [qualified, intentScore, liveResearchTimingFaq[0], publishing, lifetimeOffer, refunds]
 export const howItWorksFaq = [intentScore, publishing]
 export const pricingFaq = [creditCost, payingClients, lifetimeOffer, carryOver, creditPacks]
 export const marketingFaq = faqGroups.flatMap(group => group.items)

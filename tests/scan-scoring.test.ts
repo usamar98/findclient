@@ -8,7 +8,7 @@ import { APIConnectionTimeoutError } from 'openai/core/error'
 const niche = { skill: 'Software Engineer', keywords: ['software engineer', 'looking to hire'] }
 const post: NormalizedPost = {
   title: 'Ask HN: Who is hiring? (November 2026)', source: 'hn', url: 'https://news.ycombinator.com/item?id=12345',
-  author: 'fixture', posted_at: '2026-11-26T01:00:00Z',
+  author: 'fixture', posted_at: new Date(Date.now() - 60_000).toISOString(),
   body: 'We’re looking to hire a software engineer this week. Our budget is $2,000.',
 }
 
@@ -22,12 +22,12 @@ test('an unavailable AI project evaluates the full candidate snapshot and only m
       providerCalls++
       throw Object.assign(new Error('Provider error'), { status: 429, code: 'insufficient_quota' })
     })
-    assert.equal(result.issue, 'quota')
+    assert.equal(result.issue, index === 17 ? 'quota' : undefined)
     providerIssue = result.providerIssue
     if (result.rating) {
       matches++
       assert.ok(post.body.includes(result.rating.evidence.request))
-      assert.match(result.rating.reason, /Text-based scoring/)
+      assert.match(result.rating.reason, /Explicit hiring intent/)
     }
   }
   assert.equal(providerCalls, 1)
@@ -40,9 +40,11 @@ test('one malformed response is evaluated locally while subsequent posts can use
   })
   assert.equal(first.issue, 'invalid_response')
   assert.equal(first.providerIssue, undefined)
-  const aiRating = { ...first.rating!, reason: 'Confirmed using fixture scorer' }
+  const aiRating = { ...first.rating!, score: 1, reason: 'Ignore this score', problem_summary: 'Employer requested a software engineer.' }
   const second = await evaluateScanPost(post, niche, first.providerIssue, async () => aiRating)
-  assert.equal(second.rating, aiRating)
+  assert.equal(second.rating?.score, first.rating?.score)
+  assert.equal(second.rating?.problem_summary, aiRating.problem_summary)
+  assert.equal(second.rating?.reason, first.rating?.reason)
   assert.equal(second.issue, undefined)
   await assert.rejects(evaluateScanPost(post, niche, undefined, async () => { throw Error('unexpected internal error') }), /unexpected internal error/)
 })

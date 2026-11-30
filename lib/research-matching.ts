@@ -16,10 +16,10 @@ type Service = {
 // belongs to the user's query and must survive on every matching result.
 const services: Service[] = [
   {
-    role: /^shopify(?: (?:developers?|devs?|designers?|experts?|development))?$/i,
+    role: /^shopify(?: (?:developers?|devs?|designers?|experts?|development(?: agenc(?:y|ies))?|agenc(?:y|ies)))?$/i,
     searches: ['Shopify', 'Liquid'], platform: 'shopify',
     subject: /\b(?:shopify|hydrogen storefront|dawn theme|theme\.liquid|liquid (?:templates?|syntax|filters?|themes?))\b/i,
-    work: /\b(?:developers?|devs?|designers?|themes?|storefronts?|liquid|checkout|cart (?:drawers?|buttons?)|add to cart|metafields?|variants?|product pages?|sections?|webhooks?|storefront api|custom apps?|integrat\w*|redesign\w*)\b/i,
+    work: /\b(?:developers?|devs?|designers?|themes?|storefronts?|liquid|checkout|cart (?:drawers?|buttons?)|button colou?rs?|add to cart|metafields?|variants?|product pages?|sections?|webhooks?|storefront api|custom apps?|integrat\w*|redesign\w*)\b/i,
   },
   {
     role: /^wordpress(?: (?:developers?|devs?|designers?|experts?|development))?$/i,
@@ -33,7 +33,7 @@ const services: Service[] = [
     work: /\b(?:developers?|designers?|themes?|plugins?|checkout|products?|variations?|cart|hooks?|payments?|integrat\w*)\b/i,
   },
   {
-    role: /^webflow(?: (?:developers?|devs?|designers?|experts?|development))?$/i,
+    role: /^webflow(?: (?:developers?|devs?|designers?|experts?|development|agenc(?:y|ies)))?$/i,
     searches: ['Webflow'], platform: 'webflow', subject: /\bwebflow\b/i,
     work: /\b(?:developers?|designers?|cms|collections?|interactions?|layouts?|breakpoints?|forms?|animations?|redesign\w*|custom code|localization)\b/i,
   },
@@ -43,13 +43,13 @@ const services: Service[] = [
     work: /\b(?:developers?|workflows?|plugins?|databases?|privacy rules?|repeating groups?)\b/i,
   },
   {
-    role: /^(?:web|website|ui ux|ux ui) design(?:ers?)?$/i,
+    role: /^(?:web|website|ui ux|ux ui) design(?:ers?| agenc(?:y|ies))?$/i,
     searches: ['website redesign', 'landing page'],
-    subject: /\b(?:websites?|web design|landing pages?|ui.?ux|ux.?ui|homepages?)\b/i,
+    subject: /\b(?:websites?|web design|landing pages?|ui.?ux|ux.?ui|homepages?|redesign (?:my|our|the) (?:online )?store)\b/i,
     work: /\b(?:design\w*|redesign\w*|layouts?|wirefram\w*|responsive|accessib\w*|conversion\w*)\b/i,
   },
   {
-    role: /^(?:seo|search engine optimization)(?: (?:consultants?|specialists?|freelancers?|experts?))?$/i,
+    role: /^(?:seo|search engine optimization)(?: (?:consultants?|specialists?|freelancers?|experts?|agenc(?:y|ies)))?$/i,
     searches: ['technical SEO', 'search console'], subject: /\b(?:seo|google search console|organic traffic|search rankings?|search engine optimi[sz]ation)\b/i,
     work: /\b(?:seo|index(?:ing|ation)?|rank(?:ing)?s?|organic traffic|canonical|audit|sitemaps?)\b/i,
   },
@@ -69,6 +69,11 @@ const services: Service[] = [
     subject: /\b(?:videos?|footage|premiere pro|davinci resolve)\b/i,
     work: /\b(?:edit\w*|color grad\w*|captions?|cutting|subtitles?)\b/i,
   },
+  {
+    role: /^(?:copywriters?|copywriting)$/i, searches: ['copywriter', 'sales copy'],
+    subject: /\b(?:copywrit\w*|sales copy|landing page copy|website copy|email copy|product descriptions?)\b/i,
+    work: /\b(?:copywrit\w*|writ\w*|rewrit\w*|copy|product descriptions?)\b/i,
+  },
 ]
 
 export function researchMatchPlan(input: string) {
@@ -87,7 +92,7 @@ export type ResearchMatch = { kind: ResearchMatchKind; excerpt: string }
 
 const seller = /\b(?:hire me|for hire|open to work|seeking (?:work|clients|employment)|looking for (?:new |more |my next )?(?:clients|jobs?|work)|(?:available|availability) for (?:work|freelance|projects?|hire)|(?:i|we) (?:offer|provide) .{0,45}services|(?:i|we) help .{0,28}(?:brands?|merchants?|businesses|clients) (?:build|grow|scale)|i can help (?:you|your)|(?:dm|message|contact) (?:me|us) (?:for (?:a demo|my rates|our services)|today|if you need)|book (?:a|your) (?:free |discovery )?(?:call|demo)|use (?:our |my )?(?:discount|coupon) code|shop now|limited.time offer)\b/i
 const consumer = /\b(?:where(?:'s| is) my (?:order|package)|(?:my|the) (?:order|parcel|package) (?:never |hasn.t |has not )?(?:arrived|shipped)|track my (?:order|package)|buy (?:a|an|this|these) .{0,30}(?:hoodie|shoes|dress)|coupon code for|refund for my (?:order|purchase))\b/i
-const hire = /\b(?:(?:we(?:'re| are)|i(?:'m| am)) hiring|(?:hiring|seeking|looking for|need) (?:an? |some )?(?:(?:shopify|wordpress|webflow|software|freelance|web|video|senior|experienced|full.stack|react|seo) ){0,3}(?:developers?|engineers?|designers?|editors?|freelancers?|contractors?|consultants?|specialists?|experts?|copywriters?)|(?:looking|want|need) to hire|(?:seeking|looking for|need) someone (?:who can|to)|(?:share|send) (?:me |us )?(?:a |your )?(?:quote|rates)|paid (?:project|contract|gig))\b/i
+const hire = /\b(?:(?:we(?:'re| are)|i(?:'m| am)) hiring|(?:hiring|seeking|looking for|need) (?:an? |some )?(?:(?:shopify|wordpress|webflow|software|freelance|web|video|senior|experienced|full.stack|react|seo) ){0,3}(?:developers?|engineers?|designers?|editors?|freelancers?|contractors?|consultants?|specialists?|experts?|copywriters?|agenc(?:y|ies))|(?:looking|want|need) to hire|(?:seeking|looking for|need) someone (?:who can|to)|(?:share|send) (?:me |us )?(?:a |your )?(?:quote|rates)|paid (?:project|contract|gig))\b/i
 const help = /\b(?:can (?:anyone|someone|somebody|you)|(?:how|what|why|where) (?:can|do|does|did|is|are|should|would)|any (?:ideas|advice|help|suggestions)|anyone (?:know|else experiencing)|(?:need|needs|needing) (?:some |your |urgent )?help|(?:i|we)(?:'m| are| am| have| keep)? (?:stuck|struggling|getting|trying to|need to)|(?:doesn't|does not|won't|will not|isn't|is not|stopped) (?:work\w*|load\w*|show\w*|updat\w*|display\w*|sav\w*|render\w*|respond\w*)|keeps? (?:failing|crashing)|(?:is |are |seems? )?(?:broken|throwing errors?)|error (?:when|while|after|in)|failing (?:to|after))\b/i
 const blockedTask = /\b(?:i|we|my (?:customers|visitors|users)|our (?:customers|visitors|users)) (?:still )?(?:cannot|can't|can no longer) (?:get|use|find|load|open|save|edit|update|install|publish|change|add|remove|pay|check out|figure out|understand|connect|integrate|access)\b/i
 const implementation = /\b(?:(?:is there (?:any|a) way|is it possible|has anyone (?:managed|figured out how)) to|(?:has|did) anyone (?:figure|figured|solve|fix|resolve|implement)\b|(?:can|could) (?:i|we)|(?:i|we)(?:'d| would) like to (?:add|change|integrate|remove|build|customi[sz]e|fix|set up|edit|redesign|update)|help (?:needed|wanted))\b/i
@@ -96,6 +101,15 @@ const howToQuestion = /^\s*how to\s+[^?!.]{3,150}\?/i
 const hiringHeadline = /^\s*(?:\[hiring\](?=[\s:]|$)|(?:now )?hiring(?:\s*[:–—-])?\s+(?:[\p{L}.#+-]+\s+){0,4}(?:developers?|designers?|engineers?|writers?|marketers?|artists?|editors?|specialists?)\b(?!\s+(?:is|was|can|has)\b))/iu
 const instruction = /^\s*(?:guide (?:to|for)\b|(?:guide|tutorial|tips)\s*[:–—-]|tips for\b|how to\b(?![^?]*\?))/i
 const denial = /\b(?:not (?:currently )?hiring|no longer (?:need|seeking)|not looking (?:for|to hire)|(?:is anyone|are you) hiring|nobody is hiring|not a job (?:post|offer))\b/i
+const referral = /\b(?:recommend(?:ations? (?:for|on))?|referr?als? (?:for|to)|suggest(?:ions? for)?|know (?:of )?(?:anyone|anybody) who can)\s+(?:(?:me|us)\s+)?(?:(?:an?|any|someone|good|reliable|experienced|specialist|professional|independent|freelance|local|talented|affordable|shopify|web|webflow|wordpress|design|marketing|seo|video|software)\s+){0,6}(?:agenc(?:y|ies)|developers?|designers?|contractors?|freelancers?|editors?|copywriters?|consultants?|specialists?|someone (?:who can|to))\b/i
+export function commercialReferral(text: string) {
+  return referral.test(text) && !/\b(?:i|we) (?:highly |strongly |would )?recommend\b/i.test(text) &&
+    /\?|^\s*(?:looking for|seeking|need|any recommendations?|recommendations? for)\b|\b(?:can|could|would) (?:anyone|someone|you)\b|\b(?:we|i) (?:need|am looking|are looking)\b/i.test(text)
+}
+const exploring = /\b(?:we(?:'re| are)|i(?:'m| am)|our (?:team|company) is) (?:considering|exploring|evaluating|weighing)(?: the (?:option|cost) of)? (?:hiring|outsourcing|commissioning|working with (?:an? |external ))|\b(?:we(?:'re| are)|i(?:'m| am)) (?:shortlisting|comparing) (?:[\p{L}-]+ ){0,3}(?:agencies|contractors|freelancers|consultants)\b/iu
+export function commercialInquiry(text: string) {
+  return commercialReferral(text) || exploring.test(text)
+}
 const jobSeeker = /\b(?:(?:seeking|looking for|searching for) (?:an? |my )?(?:(?!(?:for|to|who|our|and|with|on|this|that)\b)[\p{L}.#+-]+ ){0,5}(?:roles?|positions?|opportunit(?:y|ies)|jobs?)\b(?! (?:applications?|candidates?|applicants?))|(?:how (?:can|do) i|any tips (?:on|for)) (?:get(?:ting)?|find(?:ing)?|land(?:ing)?) (?:an? )?(?:[\p{L}.#+-]+ ){0,3}(?:job|role|position)|(?:review|critique) my (?:resume|cv|portfolio))\b/iu
 const otherOccupation = /\b(?:(?:sales|account|product|marketing|project|community|customer success|customer support|talent acquisition|engineering) (?:representative|engineer|associate|manager|executive|specialist|coordinator|director)|technical recruiter|copywriter|illustrator|designer)\b/i
 const technicalOccupation = /\b(?:devs?|developers?|programmers?|engineers?|swe)\b/i
@@ -127,7 +141,7 @@ export function matchLeadTitle(plan: Plan, title: string) {
 }
 
 const recruitment = /\b(?:hiring|recruiting|(?:looking|want|need) to hire|(?:seeking|looking for|need)\s+(?:(?:an?|our|another|some)\s+)?)/i
-const occupation = /\b(?:analysts?|bookkeepers?|testers?|developers?|engineers?|designers?|editors?|accountants?|consultants?|writers?|assistants?|managers?|strategists?|producers?|marketers?|technicians?|architects?|illustrators?|translators?|photographers?|contractors?|freelancers?|plumbers?|electricians?)\b/i
+const occupation = /\b(?:analysts?|bookkeepers?|testers?|developers?|engineers?|designers?|editors?|accountants?|consultants?|writers?|assistants?|managers?|strategists?|producers?|marketers?|technicians?|architects?|illustrators?|translators?|photographers?|contractors?|freelancers?|agenc(?:y|ies)|plumbers?|electricians?)\b/i
 const genericOpening = /\b(?:opportunity|opening|help wanted|contractor|project|bounty|freelancer|technical|engineer|developer)\b/i
 const discussingHiring = /\b(?:cost of|tips (?:for|on)|advice (?:about|on)|guide to|(?:why|how) (?:is|does)|what does)\s*$/i
 const generalization = /^\s*(?:an?\s+)?(?:(?!(?:who|that|which|our|with|for)\b)[\p{L}\p{N}.#+-]+\s+){1,7}(?:is|was|can be|takes|costs|requires)\b/iu
@@ -216,7 +230,7 @@ export function matchResearchPost(plan: Plan, post: Candidate): ResearchMatch | 
       if (!literal && !related && !titleContext) continue
       const hiring = instructionalTitle ? null : hiringSignal(plan, passage, titleContext, platformMatches) ||
         paidProjectRequest(passage) || (inTitle && offset === 0 ? paidBrief : null)
-      const asking = instructionalTitle || instruction.test(passage) ? null : help.exec(passage) || implementation.exec(passage) || breakage.exec(passage) || blockedTask.exec(passage) || howToQuestion.exec(passage)
+      const asking = instructionalTitle || instruction.test(passage) ? null : help.exec(passage) || implementation.exec(passage) || breakage.exec(passage) || blockedTask.exec(passage) || howToQuestion.exec(passage) || exploring.exec(passage) || (commercialReferral(passage) ? referral.exec(passage) : null)
       const kind: ResearchMatchKind | null = hiring ? 'hiring' : asking ? 'help' : literal ? 'topic' : null
       if (!kind) continue
       // plainEvidence only changes URL lengths, so locate the real phrase again for highlighting.

@@ -81,11 +81,12 @@ function formatJobs(result: ResearchResult, site: string): BotReply {
     const pay = post.engagement === 'contract_pay_unlisted'
       ? 'Contract · Pay not listed'
       : post.compensation && 'Listed pay · ' + shortText(post.compensation, 70)
-    lines.push([n + '. ' + shortText(post.title, 160), source, jobTimestamps(post.posted_at, post.first_found_at), pay].filter(Boolean).join('\n'))
+    lines.push([n + '. ' + shortText(post.title, 160), source, jobTimestamps(post.posted_at, post.first_found_at), pay,
+      post.qualification.category === 'B' ? 'B · Possible commercial opportunity' : 'A · Explicit hiring intent'].filter(Boolean).join('\n'))
     buttons.push({ text: n + ' · Open on ' + source, url: url.href })
   }
   const checked = result.sources.filter(source => source.status === 'checked').length
-  const heading = 'Paid gigs and employer-listed contracts from the past 24 hours' + (result.query ? ' matching “' + shortText(result.query, 100) + '”' : '')
+  const heading = 'Freelance leads from the past 24 hours' + (result.query ? ' matching “' + shortText(result.query, 100) + '”' : '')
   const summary = checked
     ? 'No matching openings were found in the sources checked.'
     : 'The sources could not be checked. Try again later.'

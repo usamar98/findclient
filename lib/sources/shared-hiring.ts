@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { closedRequest } from '../lead-intelligence'
 import { readBlueskyPosts } from './api'
 import { advertisedPay, unpaid } from './contract-boards'
-import { apiURL, bodyText, plain, ProviderBackoff, remote } from './shared'
+import { apiURL, bodyText, plain, ProviderBackoff, remote, type NormalizedPost } from './shared'
 
 export type HiringPost = {
   source: 'hn' | 'bluesky'
@@ -129,15 +129,16 @@ const filteredLabels = new Set(['!no-unauthenticated', '!hide', '!takedown', 'po
 const jobBoardName = /\bjobs? (?:board|feed|alerts?|listings?|bot)\b|(?:^|[|•])\s*(?:[\w&+ -]{0,40} )?(?:jobs|vacancies)\s*$/i
 const terms = ['freelance hiring', '"looking for a freelance"', '"looking to hire"', '"looking to commission"']
 
-async function bluesky(since: Date): Promise<Feed> {
-  const posts = new Map<string, HiringPost>()
+export async function readOriginalBlueskyPosts(since: Date, queries: readonly string[], deadline = Infinity) {
+  const posts = new Map<string, NormalizedPost & { source: 'bluesky'; source_id: string }>()
   const withdrawn = new Set<string>()
   const start = new Date(Math.floor(+since / 60_000) * 60_000).toISOString()
   let successes = 0, partial = false, failed: unknown
-  for (const term of terms) {
+  for (const term of queries) {
+    if (performance.now() >= deadline) { partial = true; break }
     try {
       const url = apiURL('https://api.bsky.app/xrpc/app.bsky.feed.searchPosts', { q: term, since: start, sort: 'latest', limit: '50' })
-      const data = z.object({ posts: z.array(z.unknown()).max(50), cursor: z.string().optional() }).parse(await json(url, 30))
+      const data = z.object({ posts: z.array(z.unknown()).max(50), cursor: z.string().optional() }).parse(await json(url, 30, deadline))
       successes++
       partial ||= Boolean(data.cursor && data.posts.length >= 50)
       for (const value of data.posts) {
@@ -155,8 +156,7 @@ async function bluesky(since: Date): Promise<Feed> {
           continue
         }
         if (posts.has(original.uri) || jobBoardName.test(original.author.displayName ?? '') || original.record.embed?.$type.startsWith('app.bsky.embed.record')) continue
-        const engagement = classify(post.body, false)
-        if (engagement) posts.set(original.uri, { ...post, source: 'bluesky', source_id: original.uri, ...engagement })
+        posts.set(original.uri, { ...post, source: 'bluesky', source_id: original.uri })
       }
     } catch (error) {
       partial = true
@@ -167,6 +167,15 @@ async function bluesky(since: Date): Promise<Feed> {
   if (!successes && failed) throw failed
   return { posts: [...posts.values()], partial, retryAt: failed instanceof ProviderBackoff ? failed.retryAt : undefined,
     withdrawn: [...withdrawn] }
+}
+
+async function bluesky(since: Date): Promise<Feed> {
+  const read = await readOriginalBlueskyPosts(since, terms)
+  const posts = read.posts.flatMap(post => {
+    const engagement = classify(post.body, false)
+    return engagement ? [{ ...post, ...engagement }] : []
+  })
+  return { ...read, posts }
 }
 
 export function readHiringSource(source: HiringPost['source'], since: Date): Promise<Feed> {

@@ -51,6 +51,19 @@ test('a pagination cooldown retains reviewed Jobicy results and requests a retry
   assert.equal(result.retryAt?.getTime(), now + 240_000)
 })
 
+test('Jobicy accepts a full-time-hours contract described by the employer and excludes permanent roles about contractors', async t => {
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(globalThis, 'fetch', async () => jobicy([
+    contract('editor', {jobTitle: 'Video editor', jobType: ['Full-Time'], jobDescription: 'You will work as an independent contractor.'}),
+    contract('designer', {jobTitle: 'Freelance designer', jobType: ['Full-Time']}),
+    contract('compliance', {jobTitle: 'Contractor Compliance Analyst', jobType: ['Full-Time'], jobDescription: 'Support our contractor payroll.'}),
+    contract('employee', {jobType: ['Full-Time'], jobDescription: 'Previous experience as an independent contractor is helpful.'}),
+    contract('employees-only', {jobTitle: 'Freelance designer', jobDescription: 'No freelancers accepted.'}),
+  ]))
+  const result = await searchOpenJobBoard('jobicy', day)
+  assert.deepEqual(result.posts.map(post => post.url), [sourceUrl + 'editor', sourceUrl + 'designer'])
+})
+
 test('Jobicy can continue beyond 200 candidates and stops at the end of the publication window', async t => {
   t.mock.method(Date, 'now', () => now)
   let pages = 0

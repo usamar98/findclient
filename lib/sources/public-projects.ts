@@ -4,7 +4,7 @@ import type { PaidProjectPost } from '../research-catalog'
 import { apiURL, bodyText, plain, ProviderBackoff } from './shared'
 
 const feed = apiURL('https://api.github.com/search/issues', {
-  q: 'is:issue is:open no:assignee (bounty in:title OR label:bounty OR label:paid)',
+  q: 'is:issue is:open no:assignee (bounty in:title OR label:bounty OR label:"💎 Bounty" OR label:paid)',
   advanced_search: 'true', sort: 'created', order: 'desc', per_page: '75',
 })
 const pageSchema = z.object({
@@ -23,15 +23,17 @@ const issueSchema = publicIssue.extend({
   labels: z.array(z.object({ name: z.string() })),
 })
 const unavailable = /\b(?:unpaid|volunteer only|unfunded|no (?:cash |monetary )?(?:bounty|reward|payment)|(?:bounty|reward|payment) (?:has been |is |already )?(?:paid out|claimed|cancelled|canceled|withdrawn)|bounty (?:program|alert|roundup)|(?:bug|security|vulnerability) bount(?:y|ies)|responsible disclosure)\b/i
-const taken = /^(?:assigned|claimed|completed|paid out|cancelled|in progress|in-progress|bounty claimed)$/i
+const taken = /^(?:assigned|claimed|completed|paid out|cancelled|in progress|in-progress|bounty claimed|(?:💰\s*)?rewarded)$/i
 const promotional = /\b(?:bounty digest|bounty watchlist|bounty opportunities|bounty newsletter|example bounty|test bounty|referral (?:reward|bonus)|airdrop|giveaway|rewards? for (?:signing up|referrals)|(?:follow|retweet) (?:us|me) (?:on|to))\b/i
 const deliverable = /\b(?:fix|build|create|implement|add|write|port|update|repair|improve|convert|migrate|design|translate|remove|reproduce|refactor|integrate|document|test|debug|investigate|resolve|support for|regression test|accepted (?:pr|pull request)|acceptance criteria|deliverables?)\b/i
-const numericAmount = String.raw`[1-9]\d*(?:,\d{3})*(?:\.\d{1,2})?`
+const numericAmount = String.raw`[1-9]\d*(?:,\d{3})*(?:\.\d{1,2})?(?:[kK]\b)?`
 const currency = '(?:USD|CAD|AUD|GBP|EUR|CHF|INR|JPY)'
 const amount = `(?:[$£€₹]\\s*${numericAmount}(?:\\s*${currency}\\b)?|\\b${currency}\\s*${numericAmount}|${numericAmount}\\s*${currency}\\b)`
-const namedOffer = new RegExp(`^(?:[\\s[(/\\]🏆💎💰:-]*)(?:cash |paid )?(?:bounty|reward|compensation|payment)(?: amount)?(?:\\s+of)?[\\s:–—=-]*(${amount})(?![\\d.,])`, 'iu')
+const namedOffer = new RegExp(`^(?:[\\s[(/\\]🏆💎💰:-]*)(?:cash |paid )?(?:bounty|reward|compensation|payment)(?: amount)?(?:\\s+of)?[\\s:–—=-]*(${amount})(?![\\p{L}\\d]|[.,]\\d)`, 'iu')
 const leadingAmount = new RegExp(`^[\\s[(]*(${amount})\\s+(?:cash )?(?:bounty|reward)\\b`, 'iu')
 const promised = new RegExp(`\\b(?:we|i)(?:['’]ll| will| offer(?:s)?(?: to pay)?| can pay)(?: pay| offer)?\\s+(${amount})(?![\\d.,])\\s+(?:for|to|upon|on|when)\\b`, 'iu')
+const amountLabel = new RegExp(`^${amount}$`, 'i')
+const mirror = /\b(?:conformance mirror notice|(?:manual |human )?pull requests (?:from human engineers )?are not (?:accepted|reviewed) (?:on|in) this (?:repo(?:sitory)?|mirror))\b/i
 
 function offerLine(title: string, body: string) {
   // Ignore attributed quotes, sample code, and markdown links to third-party bounties.
@@ -40,7 +42,7 @@ function offerLine(title: string, body: string) {
   for (const line of lines) {
     const text = plain(line).replace(/^[\s#*-]+/, '').replace(/\*\*|__/g, '')
     const offer = namedOffer.exec(text) || leadingAmount.exec(text) || promised.exec(text)
-    if (offer) return offer[1].trim()
+    if (offer && !/^\s*(?:USDC|USDT|ETH|SOL|BTC)\b/i.test(text.slice(offer.index + offer[0].length))) return offer[1].trim()
   }
 }
 
@@ -62,9 +64,12 @@ function paidIssue(source: 'github', row: unknown, candidate: NonNullable<Return
   const labels = issue.labels.map(label => label.name)
   const body = issue.body ?? ''
   const text = issue.title + '\n' + body
-  if (labels.some(label => taken.test(label)) || unavailable.test(text + '\n' + labels.join(' ')) ||
+  if (labels.some(label => taken.test(label)) || unavailable.test(text + '\n' + labels.join(' ')) || mirror.test(text) ||
       promotional.test(text) || !deliverable.test(text)) return
-  const compensation = offerLine(issue.title, body)
+  // A repository can record an actual amount on the issue's bounty labels
+  // even when its author keeps the price out of the technical description.
+  const bountyLabel = labels.some(label => /^(?:💎\s*)?bounty$/i.test(label))
+  const compensation = offerLine(issue.title, body) || (bountyLabel && labels.find(label => amountLabel.test(label)))
   if (!compensation) return
   return {
     source, engagement: 'paid_freelance', title: plain(issue.title).slice(0, 350), url: candidate.url,

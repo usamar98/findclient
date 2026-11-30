@@ -65,10 +65,19 @@ test('original links deduplicate within a provider and matching full briefs dedu
   assert.deepEqual(mergeHomeOpportunities([], now), [])
 })
 
-test('visitors can distinguish an honest empty 24-hour search from unavailable providers', () => {
+test('visitors see original job cards without filters and can distinguish empty from unavailable sources', () => {
   const view = (available: boolean) => renderToStaticMarkup(createElement(HomeOpportunityBrowser,
     { snapshot: { checkedAt: fresh, opportunities: [], sources: [{source:'jobicy', available, partial:false}] } }))
-  assert.match(view(true), /No matching public requests for these seven services/)
+  assert.match(view(true), /No new hiring requests were found in the past 24 hours/)
   assert.match(view(false), /public sources could not be checked/)
-  for (const { label } of homeServices) assert.ok(view(false).includes(label))
+  const posts = Array.from({ length: 8 }, (_, i) => ({ url: 'https://jobicy.com/jobs/original-' + i,
+    source: 'jobicy' as const, title: 'Freelance contract ' + i, category: 'A' as const, postedAt: fresh,
+    pay: i === 0 ? '$800' : null, services: [] }))
+  const cards = renderToStaticMarkup(createElement(HomeOpportunityBrowser,
+    { snapshot: { checkedAt: fresh, opportunities: posts, sources: [{ source: 'jobicy', available: true, partial: false }] } }))
+  assert.equal((cards.match(/<article>/g) ?? []).length, posts.length)
+  for (const post of posts) assert.ok(cards.includes('href="' + post.url + '"'))
+  assert.ok(cards.includes('dateTime="' + fresh + '"'))
+  assert.ok(cards.includes('$800'))
+  assert.doesNotMatch(cards, /<button|Filter opportunities by service|All services/)
 })

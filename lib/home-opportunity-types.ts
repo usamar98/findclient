@@ -18,9 +18,11 @@ export type HomeOpportunity = {
   title: string
   postedAt: string
   pay: string | null
+  attribution?: string
   category: 'A' | 'B'
   services: HomeService[]
 }
 
-export type HomeSourceStatus = { source: ResearchSourceId; available: boolean; partial: boolean }
+export type HomeReadStatus = 'checked' | 'unconfigured' | 'unavailable' | 'cooldown' | 'access'
+export type HomeSourceStatus = { source: ResearchSourceId; available: boolean; partial: boolean; status?: HomeReadStatus; note?: string }
 export type HomeOpportunitySnapshot = { checkedAt: string; opportunities: HomeOpportunity[]; sources: HomeSourceStatus[] }

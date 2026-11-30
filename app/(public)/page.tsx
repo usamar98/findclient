@@ -15,6 +15,7 @@ import { telegramStartUrl } from '@/lib/telegram-entry'
 import './home.css'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 export function generateMetadata() {
   return buildMetadata({ title: siteConfig.title, description: siteConfig.description, path: '/' })

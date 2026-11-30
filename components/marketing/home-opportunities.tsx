@@ -12,7 +12,7 @@ export function HomeOpportunities() {
   return <section className="cf-home-section cf-opportunities" id="opportunities" aria-labelledby="home-opportunities-heading">
     <div className="cf-section-intro">
       <h2 id="home-opportunities-heading">Live opportunities</h2>
-      <p>See who posted in the past 24 hours. Choose a service and open the original request to check the scope and terms.</p>
+      <p>Browse hiring requests from the past 24 hours. Open the original post for the brief and application instructions.</p>
     </div>
     <Suspense fallback={<p className="cf-opportunity-status" role="status">Checking public hiring sources…</p>}>
       <OpportunityFeed />

@@ -1,8 +1,7 @@
 import { z } from 'zod'
-import { closedRequest } from '../lead-intelligence'
 import { titleWords } from '../lead-title-search'
 import type { CandidateTime, PaidProjectPost, UnpricedContract } from '../research-catalog'
-import { advertisedPay, unpaid } from './contract-boards'
+import { advertisedPay, excludedContract, hasContractTerms } from './contract-boards'
 import { bodyText, plain, ProviderBackoff, remote } from './shared'
 
 type Board = 'jobicy' | 'jobtech'
@@ -110,7 +109,7 @@ export async function searchOpenJobBoard(source: Board, since: Date, keyword = '
   function add(job: BoardJob, salary?: string, positiveSalary = false) {
     if (!job.title || !job.author) return
     const text = job.title + ' ' + job.body
-    if (unpaid.test(text) || noCompensation.test(text) || closedRequest(text)) return
+    if (excludedContract(text) || noCompensation.test(text)) return
     const pay = advertisedPay(text, positiveSalary)
     const details = { ...job, title: job.title.slice(0, 350), body: job.body.slice(0, 4500), author: job.author.slice(0, 120) }
     if (pay) posts.set(job.url, { ...details, engagement: 'paid_freelance', compensation: salary ?? pay.compensation })
@@ -149,14 +148,17 @@ export async function searchOpenJobBoard(source: Board, since: Date, keyword = '
         if (!link || !inWindow(time)) continue
         const posted_at = new Date(time).toISOString()
         candidates.set(link, { url: link, posted_at })
-        if (!job.jobType.some(type => /^(?:freelance|contract|contractor)$/i.test(type.trim()))) continue
+        const title = plain(job.jobTitle), body = plain(job.jobDescription)
+        // Job type can describe full-time hours even though the employer
+        // explicitly offers this role on an independent contractor basis.
+        if (!hasContractTerms(title, body, job.jobType.map(type => type.trim()))) continue
         const minimum = job.salaryMin ?? 0, maximum = job.salaryMax ?? 0
         const hasPay = minimum > 0 || maximum > 0
         const amount = minimum > 0 && maximum > minimum ? minimum + '–' + maximum : minimum || maximum
         const bound = minimum <= 0 ? 'Up to ' : maximum <= 0 ? 'From ' : ''
         const salary = hasPay && job.salaryCurrency && job.salaryPeriod ?
           bound + job.salaryCurrency + ' ' + amount + ' ' + job.salaryPeriod : undefined
-        add({ source, title: plain(job.jobTitle), body: plain(job.jobDescription), author: plain(job.companyName),
+        add({ source, title, body, author: plain(job.companyName),
           tags: job.jobIndustry?.map(plain), url: link, posted_at }, salary, hasPay)
       }
       if (!data.nextCursor || oldest < since.getTime()) break

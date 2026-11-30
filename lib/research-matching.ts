@@ -142,6 +142,17 @@ export function matchLeadTitle(plan: Plan, title: string) {
 
 const recruitment = /\b(?:hiring|recruiting|(?:looking|want|need) to hire|(?:seeking|looking for|need)\s+(?:(?:an?|our|another|some)\s+)?)/i
 const occupation = /\b(?:analysts?|bookkeepers?|testers?|developers?|engineers?|designers?|editors?|accountants?|consultants?|writers?|assistants?|managers?|strategists?|producers?|marketers?|technicians?|architects?|illustrators?|translators?|photographers?|contractors?|freelancers?|agenc(?:y|ies)|plumbers?|electricians?)\b/i
+/** A public browse feed has no user keyword. Use the role named in the buyer's
+ * request as the query, then apply the same qualification rules as a saved search. */
+export function requestedOccupation(text: string): string | undefined {
+  for (const sentence of plainEvidence(text).split(/(?<=[!?.;])\s+|\n+/u)) {
+    const opening = recruitment.exec(sentence)
+    if (!opening && !commercialInquiry(sentence)) continue
+    const target = opening ? sentence.slice(opening.index + opening[0].length) : sentence
+    const role = occupation.exec(target.slice(0, 110))
+    if (role) return role[0]
+  }
+}
 const genericOpening = /\b(?:opportunity|opening|help wanted|contractor|project|bounty|freelancer|technical|engineer|developer)\b/i
 const discussingHiring = /\b(?:cost of|tips (?:for|on)|advice (?:about|on)|guide to|(?:why|how) (?:is|does)|what does)\s*$/i
 const generalization = /^\s*(?:an?\s+)?(?:(?!(?:who|that|which|our|with|for)\b)[\p{L}\p{N}.#+-]+\s+){1,7}(?:is|was|can be|takes|costs|requires)\b/iu

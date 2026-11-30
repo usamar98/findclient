@@ -59,6 +59,32 @@ async function hnItem(itemId: number, deadline: number) {
   return row
 }
 
+/** Top-level employer listings use a different HN stream than the monthly threads. */
+export async function readHnJobStories(since: Date) {
+  const deadline = performance.now() + 8_000
+  const ids = z.array(id).parse(await json(new URL('jobstories.json', firebase), 300, deadline))
+  const rows = await Promise.allSettled(ids.slice(0, 8).map(value => hnItem(value, deadline)))
+  const posts: NormalizedPost[] = []
+  let oldest = Infinity
+  for (const result of rows) {
+    if (result.status !== 'fulfilled') continue
+    const row = result.value
+    if (!row || row.type !== 'job' || row.dead || row.deleted || !row.time || !row.title) continue
+    oldest = Math.min(oldest, row.time * 1000)
+    if (row.time * 1000 < +since || row.time * 1000 > Date.now()) continue
+    const title = plain(row.title)
+    const body = plain(row.text ?? '')
+    if (closedRequest(title + ' ' + body) || unpaid.test(title + ' ' + body)) continue
+    posts.push({ source: 'hn', title, body, author: row.by ?? '', posted_at: new Date(row.time * 1000).toISOString(),
+      url: 'https://news.ycombinator.com/item?id=' + row.id })
+  }
+  const errors = rows.filter(result => result.status === 'rejected')
+  if (rows.length && errors.length === rows.length) throw errors[0].reason
+  const cooldown = errors.find(result => result.reason instanceof ProviderBackoff)
+  return { posts, partial: errors.length > 0 || (ids.length > rows.length && oldest > +since),
+    retryAt: cooldown?.reason instanceof ProviderBackoff ? cooldown.reason.retryAt : undefined }
+}
+
 async function hackerNews(since: Date): Promise<Feed> {
   const deadline = performance.now() + 18_000
   const user = z.object({ id: z.literal('whoishiring'), submitted: z.array(id) }).parse(

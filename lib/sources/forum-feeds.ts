@@ -11,6 +11,7 @@ type PublishedFeed = {
   source: 'shopify' | 'forums'
   community: string
   entries?: 'discourse-posts' | 'wordpress-posts'
+  minCacheSeconds?: number
 }
 const discourseTopic = /^\/t\/(?:[^/]+\/)?\d+\/?$/
 const feeds = [
@@ -43,7 +44,10 @@ const xmlParser = new XMLParser({
 
 const headers = { 'User-Agent': 'LeadToClient/1.0 (community RSS reader)' }
 const agents = ['LeadToClient', 'Clientfind']
-const shopifyJobsCategory = 'https://community.shopify.com/c/job-listings/334.json?order=created'
+const hiringCategories = {
+  shopify: { url: 'https://community.shopify.com/c/job-listings/334.json?order=created', id: 334 },
+  forums: { url: 'https://forum.bubble.io/c/jobs-freelance/13.json?order=created', id: 13 },
+}
 const publicJobTopic = z.object({
   id: z.number().int().positive(), category_id: z.number().int(), visible: z.boolean(),
   closed: z.boolean(), archived: z.boolean(), created_at: z.iso.datetime({ offset: true }),
@@ -86,7 +90,7 @@ function authorText(html: string) {
 async function readFeed(feed: PublishedFeed, since: Date, rules: Awaited<ReturnType<typeof publisherRules>>, onSampled?: () => void) {
   const origin = new URL(feed.url).origin
   if (agents.some(agent => rules.isAllowed(feed.url, agent) !== true)) throw new FeedAccessRestricted()
-  const cacheSeconds = Math.max(60, ...agents.map(agent => rules.getCrawlDelay(agent) ?? 0))
+  const cacheSeconds = Math.max(feed.minCacheSeconds ?? 60, ...agents.map(agent => rules.getCrawlDelay(agent) ?? 0))
   const response = await remote(feed.url, { headers, next: { revalidate: cacheSeconds } })
   const xml = await bodyText(response, 2_000_000)
   if (/<!DOCTYPE/i.test(xml)) throw new Error('Invalid feed.')
@@ -165,9 +169,10 @@ export async function searchForumFeeds(query: string, since: Date, cooldowns: Re
 
 // Busy support forums can push a job off the front page. Discourse's public
 // merchant Job Listings category retains the original topic creation dates.
-async function readShopifyJobTopics(since: Date, rules: Awaited<ReturnType<typeof publisherRules>>, markPartial: () => void,
+async function readJobTopics(source: keyof typeof hiringCategories, since: Date, rules: Awaited<ReturnType<typeof publisherRules>>, markPartial: () => void,
   backoffs: { source: string; retryAt: Date }[]) {
-  const origin = new URL(shopifyJobsCategory).origin
+  const category = hiringCategories[source]
+  const origin = new URL(category.url).origin
   const ttl = Math.max(60, ...agents.map(agent => rules.getCrawlDelay(agent) ?? 0))
   async function json(url: string) {
     if (agents.some(agent => rules.isAllowed(url, agent) !== true)) throw new FeedAccessRestricted()
@@ -175,14 +180,14 @@ async function readShopifyJobTopics(since: Date, rules: Awaited<ReturnType<typeo
     return JSON.parse(await bodyText(response, 1_500_000)) as unknown
   }
   const list = z.object({ topic_list: z.object({ topics: z.array(z.unknown()), more_topics_url: z.string().nullish() }) })
-    .parse(await json(shopifyJobsCategory)).topic_list
+    .parse(await json(category.url)).topic_list
   const topics = list.topics.flatMap(value => {
     const row = publicJobTopic.safeParse(value)
     if (!row.success) { markPartial(); return [] }
     return [row.data]
   })
   const inWindow = topics.filter(topic => Date.parse(topic.created_at) >= since.getTime() && Date.parse(topic.created_at) <= Date.now())
-  const open = inWindow.filter(topic => topic.category_id === 334 && topic.visible && !topic.closed && !topic.archived)
+  const open = inWindow.filter(topic => topic.category_id === category.id && topic.visible && !topic.closed && !topic.archived)
   const limit = 6
   if (open.length > limit || (list.more_topics_url && (!topics.length || inWindow.length === topics.length))) markPartial()
   const results = await Promise.allSettled(open.slice(0, limit).map(async topic => {
@@ -190,10 +195,10 @@ async function readShopifyJobTopics(since: Date, rules: Awaited<ReturnType<typeo
     const parsed = firstJobPost.safeParse(response)
     if (!parsed.success || parsed.data.id !== topic.id) { markPartial(); return [] }
     const job = parsed.data
-    if (job.category_id !== 334 || job.closed || job.archived) return []
+    if (job.category_id !== category.id || job.closed || job.archived) return []
     const op = job.post_stream.posts.map(post => firstAuthor.safeParse(post)).find(post => post.success)?.data
     if (!op) return []
-    return cleanPosts([{ source: 'shopify', title: job.title, body: authorText(op.cooked), author: op.username,
+    return cleanPosts([{ source, title: job.title, body: authorText(op.cooked), author: op.username,
       url: origin + '/t/' + encodeURIComponent(job.slug) + '/' + job.id, posted_at: op.created_at }], since)
   }))
   const posts: NormalizedPost[] = []
@@ -201,7 +206,7 @@ async function readShopifyJobTopics(since: Date, rules: Awaited<ReturnType<typeo
     if (result.status === 'fulfilled') posts.push(...result.value)
     else {
       markPartial()
-      if (result.reason instanceof ProviderBackoff) backoffs.push({ source: 'shopify', retryAt: result.reason.retryAt })
+      if (result.reason instanceof ProviderBackoff) backoffs.push({ source: source === 'forums' ? 'forum:bubble' : 'shopify', retryAt: result.reason.retryAt })
       if (results.every(row => row.status === 'rejected')) throw result.reason
     }
   }
@@ -287,8 +292,12 @@ async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], 
     }
   }
   if (includeJobListings) {
-    tasks.unshift({ key: 'shopify', label: 'Shopify Job Listings', read: async () =>
-      readShopifyJobTopics(since, await getRules(new URL(shopifyJobsCategory).origin), markSampled, threadBackoffs) })
+    const source = communities[0].source
+    const origin = new URL(hiringCategories[source].url).origin
+    tasks.unshift({ key: keys[0], label: source === 'shopify' ? 'Shopify Job Listings' : 'Bubble Jobs / Freelance', read: async () =>
+      readJobTopics(source, since, await getRules(origin), markSampled, threadBackoffs) })
+    if (source === 'forums') add({ community: 'WordPress Jobs', url: 'https://jobs.wordpress.net/feed/',
+      postPath: /^\/job\/[\w-]+\/?$/, source, minCacheSeconds: 3600 }, 'forum:wordpress-jobs', 'WordPress Jobs')
   }
   const result = await collectFeeds(tasks, cooldowns)
   return { ...result, backoffs: [...result.backoffs, ...threadBackoffs], partial: sampled || result.unavailable.length > 0 }
@@ -302,6 +311,6 @@ const livePublicFeeds: PublishedFeed[] = [
   { ...feeds[0], url: 'https://forum.bubble.io/posts.rss', entries: 'discourse-posts' },
   feeds[1], feeds[2],
 ]
-export function fetchForumResearchCandidates(since: Date, cooldowns: ReadonlyMap<string, number> = new Map()) {
-  return liveFeeds(livePublicFeeds, forumFeedKeys, since, cooldowns)
+export function fetchForumResearchCandidates(since: Date, cooldowns: ReadonlyMap<string, number> = new Map(), includeJobListings = false) {
+  return liveFeeds(livePublicFeeds, forumFeedKeys, since, cooldowns, includeJobListings)
 }

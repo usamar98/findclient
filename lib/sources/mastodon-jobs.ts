@@ -2,7 +2,7 @@ import { Parser } from 'htmlparser2'
 import { z } from 'zod'
 import type { PaidProjectPost, UnpricedContract } from '../research-catalog'
 import { advertisedPay, excludedContract } from './contract-boards'
-import { bodyText, remote } from './shared'
+import { bodyText, ProviderBackoff, remote } from './shared'
 
 const tags = ['hiring', 'fedihire', 'freelance', 'gamedevjobs']
 const endpoint = new URL('https://mastodon.social/api/v1/timelines/tag/hiring')
@@ -64,8 +64,8 @@ function explicitContractOpening(text: string) {
     /\b(?:employment type\s*:|this (?:role is|is)|(?:the|this) (?:role|position|engagement) (?:is|will be))\s*(?:an? )?(?:(?:short|fixed)[- ]term |[\d]+[- ]months? )?(?:contract\b|independent contractor\b|freelance\b)/i.test(text)
 }
 
-export async function searchMastodonJobs(since: Date) {
-  const response = await remote(endpoint, { cache:'force-cache', next:{revalidate:30}, headers:{ 'User-Agent':'LeadToClient/1.0 (public hiring posts; https://leadtoclient.app)' } })
+async function readTimeline(url: URL, since: Date) {
+  const response = await remote(url, { cache:'force-cache', next:{revalidate:30}, headers:{ 'User-Agent':'LeadToClient/1.0 (public hiring posts; https://leadtoclient.app)' } })
   const rows = z.array(z.unknown()).max(40).parse(JSON.parse(await bodyText(response, 2_000_000)))
   const now = Date.now()
   const candidates = new Map<string, {url:string; posted_at:string}>()
@@ -106,4 +106,24 @@ export async function searchMastodonJobs(since: Date) {
     partial: rows.length === 40 && oldest > since.getTime(),
     retryAt: exhausted ? new Date(Number.isFinite(reset) && reset > now ? reset : now + 60_000) : undefined,
   }
+}
+
+export async function searchMastodonJobs(since: Date, seekOriginal = false) {
+  const result = await readTimeline(endpoint, since)
+  // Busy job bots on the combined timeline can fill a page within minutes.
+  // Narrow timelines can still expose an original buyer within the same window.
+  if (!seekOriginal || result.posts.length || result.unpricedContracts.length || !result.partial || result.retryAt) return result
+  for (const tag of ['gamedevjobs', 'freelance']) {
+    try {
+      const other = await readTimeline(new URL('https://mastodon.social/api/v1/timelines/tag/' + tag + '?limit=40'), since)
+      result.posts.push(...other.posts)
+      result.unpricedContracts.push(...other.unpricedContracts)
+      result.retryAt = other.retryAt
+      if (result.posts.length || result.unpricedContracts.length || result.retryAt) break
+    } catch (error) {
+      if (error instanceof ProviderBackoff) result.retryAt = error.retryAt
+      break
+    }
+  }
+  return result
 }

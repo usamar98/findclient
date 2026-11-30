@@ -56,8 +56,8 @@ export function DiscoveryHero() {
         <div className="cf-hero-inner">
           <h1 id="home-title">
             <span className="cf-hero-title">Find your next client</span>{' '}
-            <span className="cf-hero-benefit">before your competitors do.</span>{' '}
-            <span className="cf-hero-platform-line" aria-hidden="true">Start on{' '}
+            <span className="cf-hero-benefit">before your competitors do</span>{' '}
+            <span className="cf-hero-platform-line">on{' '}
               <span key={source.id} className="cf-hero-name" data-source={source.id}>{shortNames[source.id] ?? source.name}</span>.
             </span>
           </h1>

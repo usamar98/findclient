@@ -25,13 +25,15 @@ const remoteJob = z.object({
 const rssChannel = z.object({ rss: z.object({ channel: z.object({ title: z.string(), item: z.array(z.unknown()).default([]) }) }) })
 const xml = new XMLParser({ parseTagValue: false, processEntities: false, isArray: (_name, path) => path === 'rss.channel.item' })
 
-function hiringTerms(title: string, body: string, tags: string[]) {
+export function hasContractTerms(title: string, body: string, tags: string[] = []) {
   const managesContractors = /\b(?:freelance(?:r)?|contractor) (?:compliance|relations|operations|management|payroll|community manager)\b/i.test(title)
   const contractTitle = /\b(?:freelanc(?:e|er)|contractor|contract[- ]to[- ]hire|contract (?:role|position|opportunity))\b|[([]\s*contract\s*[)\]/]|(?:\s[-–—|]\s*|,\s*)contract\s*$/i.test(title)
   const namedContractRole = /^(?:(?:senior|junior|lead|staff)\s+)?contract (?:(?:senior|lead|software|web|mobile|shopify|full[- ]stack|front[- ]end|back[- ]end|graphic|data|ux|ui|technical) ){0,2}(?:developer|engineer|designer|recruiter|copywriter|analyst|consultant)\b/i.test(title)
   return (!managesContractors && (contractTitle || namedContractRole)) ||
     tags.some(tag => /^(?:contract|contractor|freelance)$/i.test(tag)) ||
-    /\b(?:this (?:is|will be) (?:an? )?(?:[\d-]+[- ]months? )?(?:contract|freelance|independent contractor) (?:role|position|engagement|opportunity)|(?:employment|engagement|job) type\s*:\s*(?:contract|freelance)|(?:hiring|seeking) (?:an? )?(?:freelance|independent contractor))\b/i.test(body)
+    /\b(?:this (?:is|will be) (?:an? )?(?:[\d-]+[- ]months? )?(?:contract|freelance|independent contractor) (?:role|position|engagement|opportunity)|(?:employment|engagement|job) type\s*:\s*(?:contract|freelance)|(?:hiring|seeking) (?:an? )?(?:freelance|independent contractor))\b/i.test(body) ||
+    /\b(?:you(?:['’]ll| will) (?:work|join(?: us)?|be (?:engaged|hired))|(?:the successful candidate|the selected applicant) will (?:work|be (?:engaged|hired))) (?:as an? (?:independent contractor|freelancer)|on an? (?:freelance|contract) basis)\b/i.test(body) ||
+    /\b(?:this (?:role|position|engagement|opportunity|assignment) (?:is|will be)(?: offered)? (?:on an? (?:freelance|contract) basis|an? (?:1099 |fixed[- ]term )?(?:independent contractor|freelance|contract) (?:role|position|engagement|assignment)))\b/i.test(body)
 }
 
 function permalink(raw: string, board: Board, id?: string) {
@@ -92,7 +94,7 @@ export async function searchContractBoard(source: Board, since: Date) {
       const role = colon > 0 ? title.slice(colon + 2) : title
       const body = plain(job.description)
       // An employer can advertise a full-time-hours contract in the Full-Time feed.
-      if (!/^(contract|freelance)$/i.test(job.type.trim()) && !hiringTerms(role, body, [])) continue
+      if (!/^(contract|freelance)$/i.test(job.type.trim()) && !hasContractTerms(role, body)) continue
       addListing(role, body, url, company, time, (job.skills ?? '').split(',').map(tag => tag.trim()).filter(Boolean))
     }
   } else {
@@ -110,7 +112,7 @@ export async function searchContractBoard(source: Board, since: Date) {
       const title = plain(job.position)
       const body = plain(job.description.replace(/\\[nr]/g, ' '))
       const tags = job.tags ?? []
-      if (!hiringTerms(title, body, tags)) continue
+      if (!hasContractTerms(title, body, tags)) continue
       const pay = (job.salary_min ?? 0) > 0 || (job.salary_max ?? 0) > 0
       addListing(title, body, url, plain(job.company), time, tags, pay)
     }

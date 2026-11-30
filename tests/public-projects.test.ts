@@ -81,6 +81,24 @@ test('GitHub coverage flags truncation and respects primary and secondary cooldo
   await assert.rejects(searchPublicProjects('github', since), /size limit/i)
 })
 
+test('GitHub discovers maintainer-priced bounty labels and rejects rewarded, mirrored, and token-only issues', async t => {
+  t.mock.method(Date, 'now', () => now)
+  const labels = [{name: '💎 Bounty'}, {name: '$1.5k'}]
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    assert.ok(url.searchParams.get('q')?.includes('label:"💎 Bounty"'))
+    return page([
+      issue(40, {labels, body: 'Fix this on supported browsers.'}),
+      issue(41, {labels, body: 'Fix the checkout. Automated CI Conformance Mirror Notice.'}),
+      issue(42, {labels: [...labels, {name: '💰 Rewarded'}], body: 'Fix the original issue.'}),
+      issue(43, {labels: [{name:'$150'}], body: 'Fix the original issue.'}),
+      issue(44, {body: 'Bounty: $125 USDC'}),
+      issue(45, {body: 'Bounty: $150. Please fix this before launch.'}),
+    ])
+  })
+  const result = await searchPublicProjects('github', since)
+  assert.deepEqual(result.posts.map(p => [p.url.split('/').pop(), p.compensation]), [['40', '$1.5k'], ['45', '$150']])
+})
+
 test('a typed skill searches beyond a truncated general page and keeps the original posting cutoff', async t => {
   t.mock.method(Date, 'now', () => now)
   const reads: string[] = []

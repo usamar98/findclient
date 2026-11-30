@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { qualifyLead, statedLeadPay } from './lead-qualification'
 import { homeServices, type HomeOpportunity, type HomeService } from './home-opportunity-types'
 import { researchSources, type ResearchCandidate } from './research-catalog'
-import { requestedOccupation } from './research-matching'
+import { redditHiringTag, requestedOccupation } from './research-matching'
 import { inPublicationWindow, maxJobAgeMs } from './research-windows'
 import { originalPostUrl } from './sources/shared'
 
@@ -15,7 +15,7 @@ const digitalWork = /\b(?:software|full[- ]?stack|frontend|backend|web|developer
 
 // An independent news account may republish an employer's job verbatim. A social
 // preview should link to the buyer, so require the posting author to speak for them.
-const firsthand = /\b(?:(?:we|i)(?:['’](?:re|m))?\s+(?:(?:are|am|would|currently|urgently|also)\s+){0,2}(?:hir(?:e|ing)|need|seek\w*|look\w*|want|love to commission)|our (?:team|agency|company|studio|client|store|business|site|website|project|shop)\b|(?:dm|message|email|send) (?:me|us)\b|(?:is|can|could|would|does) (?:anyone|somebody|someone) (?:here |please )?(?:recommend|refer)\b)/i
+const firsthand = /\b(?:(?:we|i)(?:['’](?:re|m))?\s+(?:(?:are|am|would|currently|urgently|also)\s+){0,2}(?:hir(?:e|ing)|need|seek\w*|look\w*|want|love to commission)|(?:my|our) (?:shopify )?(?:team|agency|company|studio|client|store|storefront|checkout|theme|business|site|website|project|shop)\b|(?:dm|message|email|send) (?:me|us)\b|(?:is|can|could|would|does) (?:anyone|somebody|someone) (?:here |please )?(?:recommend|refer)\b)/i
 
 function publicTitle(text: string) {
   // Social titles can include the author's contact details. Readers can use the
@@ -35,7 +35,7 @@ export function selectHomeOpportunities(posts: ResearchCandidate[], now: number)
     if (!url || selected.has(url)) continue
     const structured = 'engagement' in post
     const words = post.title + '\n' + post.body
-    if (!structured && social.has(post.source) && !firsthand.test(words) && !/^\s*\[hiring\]/i.test(post.title)) continue
+    if (!structured && social.has(post.source) && !firsthand.test(words) && !redditHiringTag(post) && !/^\s*\[hiring\]/i.test(post.title)) continue
     let title = publicTitle(post.title)
     if (!title) continue
     if (post.source === 'reddit' && post.title !== title) continue
@@ -47,7 +47,7 @@ export function selectHomeOpportunities(posts: ResearchCandidate[], now: number)
     }
     // Board readers already require evidence of contract work. An otherwise
     // qualified listing doesn't need to match the homepage's example services.
-    const role = structured ? undefined : requestedOccupation(words)
+    const role = structured ? undefined : requestedOccupation(redditHiringTag(post) ? 'Hiring ' + words : words)
     const category = matched.A.length ? 'A' : matched.B.length ? 'B'
       : structured || role ? qualifyLead(post, role ?? '', { now }).category : undefined
     if (category !== 'A' && category !== 'B') continue

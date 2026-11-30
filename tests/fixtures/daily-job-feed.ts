@@ -60,6 +60,15 @@ globalThis.fetch = async (input, init) => {
       record: { text, createdAt: new Date(now - age * 60000).toISOString() },
     })) })
   }
+  if (url.hostname === 'community.shopify.com') {
+    if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /')
+    if (url.pathname.startsWith('/c/')) return Response.json({ topic_list: { topics: [] } })
+    assert.equal(url.pathname, '/posts.rss')
+    return new Response('<rss><channel><item><title>Need a Shopify developer for our store</title>' +
+      '<link>https://community.shopify.com/t/checkout/21#post_1</link><dc:creator>shopowner</dc:creator>' +
+      '<description>We are hiring a Shopify developer to fix our checkout. Send us your quote.</description>' +
+      '<pubDate>' + new Date(now - 15_000).toUTCString() + '</pubDate></item></channel></rss>')
+  }
   if (url.hostname === 'weworkremotely.com') return new Response('<rss><channel><title>We Work Remotely</title>' + rows.join('') + '</channel></rss>')
   if (url.hostname === 'jobicy.com') return Response.json({ success: true, nextCursor: null, jobs: [
     { companyName: 'Studio', jobTitle: 'Backend software engineer', jobType: ['Contract'], jobDescription: 'Build a customer portal.',
@@ -108,6 +117,17 @@ async function verify() {
   const single = await getDailyJobs('', 'weworkremotely')
   assert.deepEqual(single.sources.map(row => row.source), ['weworkremotely'])
   assert.deepEqual(calls.filter(host => host !== 'database.example.test'), ['weworkremotely.com'])
+
+  process.env.SHOPIFY_COMMUNITY_AUTHORIZED_HOSTS = ''
+  calls.length = 0
+  const restricted = await getDailyJobs('', 'shopify', '5')
+  assert.equal(restricted.sources[0].status, 'access')
+  assert.deepEqual(calls.filter(host => host !== 'database.example.test'), [])
+  process.env.SHOPIFY_COMMUNITY_AUTHORIZED_HOSTS = 'community.shopify.com'
+  const shop = await getDailyJobs('', 'shopify', '5')
+  assert.equal(shop.sources[0].status, 'checked')
+  assert.deepEqual(shop.posts.map(post => [post.url, post.kind]), [['https://community.shopify.com/t/checkout/21', 'hiring']])
+  delete process.env.SHOPIFY_COMMUNITY_AUTHORIZED_HOSTS
 
   calls.length = 0
   communityStatus = 'cooldown'

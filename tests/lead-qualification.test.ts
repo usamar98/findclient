@@ -35,6 +35,23 @@ test('merchant referrals qualify as potential leads and ordinary technical discu
   assert.equal(score(seller).category, 'D')
 })
 
+test('merchant estimates need concrete professional work and preserve the difference from DIY help', () => {
+  assert.equal(score(original('Our Shopify checkout drops wholesale orders.', 'What would a freelancer charge to fix our checkout?')).category, 'B')
+  assert.equal(score(original('We need a quote to migrate our Dawn theme.')).category, 'B')
+  assert.equal(score(original('How can I fix my Shopify checkout myself?')).category, 'C')
+  assert.ok(!['A', 'B'].includes(score(original('Our Shopify shipping rates', 'What would someone charge to ship our order?')).category))
+})
+
+test('original Reddit hiring tags qualify relevant roles and never override seller or closure evidence', () => {
+  const brief = { ...original('Shopify theme developer', 'Budget $600 for our store.'), source: 'reddit' as const,
+    url: 'https://www.reddit.com/r/forhire/comments/abc123/project/', tags: ['Hiring'] }
+  assert.equal(score(brief).category, 'A')
+  assert.equal(score({ ...brief, tags: [], title: '[Hiring] Shopify theme developer' }).category, 'A')
+  assert.equal(score({ ...brief, title: '[For hire] Shopify developer' }).category, 'D')
+  assert.equal(score({ ...brief, body: 'The position is filled.' }).category, 'D')
+  assert.equal(score({ ...brief, title: 'Hiring an accountant', body: 'We run a Shopify store.' }).category, 'D')
+})
+
 test('discard unrelated, duplicate, self-promotional, unpaid, closed, old and imprecise records', () => {
   for (const message of [
     'Hire me! Shopify developer available for work.', 'Looking for a Shopify developer job.',

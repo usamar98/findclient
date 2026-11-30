@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { researchMatchPlan } from '../research-matching'
-import { apiURL, cleanPosts, remote, type Adapter } from './shared'
+import { matchResearchPost, researchMatchPlan } from '../research-matching'
+import { apiURL, cleanPosts, ProviderBackoff, remote, type Adapter, type NormalizedPost } from './shared'
+import { redditRoute, rejectRedditOffer } from './reddit-access'
 
 // Both providers support OR groups. Keep secondary skill terms tied to buyer
 // language so general chatter doesn't fill the single, rate-limited response.
@@ -54,6 +55,7 @@ export function readOptedInX(authors: Set<string>, since: Date) {
 
 const redditToken = z.object({ access_token: z.string().min(1), expires_in: z.number().positive() })
 const hiringSubs = ['forhire', 'freelance_forhire', 'designjobs']
+const shopifySubs = ['shopify', 'shopifydev', 'shopifyappdev', 'ecommerce']
 const redditPost = z.object({
   kind: z.literal('t3'), data: z.object({
     id: z.string().regex(/^[a-z0-9]+$/i), subreddit: z.string().regex(/^[a-z0-9_]+$/i),
@@ -80,12 +82,11 @@ async function getRedditToken(userAgent: string) {
   return tokenRequest
 }
 
-async function searchReddit(expression: string, since: Date, homepage = false) {
+const redditListing = z.object({ data: z.object({ children: z.array(z.unknown()), after: z.string().nullish() }) })
+
+async function readRedditPage(url: URL, since: Date, communities: readonly string[], publicDisplay: boolean, hiringOnly: boolean) {
   const userAgent = process.env.REDDIT_USER_AGENT!
   const token = await getRedditToken(userAgent)
-  const url = apiURL('https://oauth.reddit.com/search', {
-    q: expression, sort: 'new', t: 'day', type: 'link', limit: '25', raw_json: '1',
-  })
   let result: Response
   try {
     result = await remote(url, { cache: 'no-store', headers: { Authorization: 'Bearer ' + token, 'User-Agent': userAgent } })
@@ -93,24 +94,79 @@ async function searchReddit(expression: string, since: Date, homepage = false) {
     if (error instanceof Error && error.message === 'Source returned HTTP 401') cachedToken = undefined
     throw error
   }
-  const listing = z.object({ data: z.object({ children: z.array(z.unknown()) }) }).parse(await result.json())
-  return cleanPosts(listing.data.children.flatMap(record => {
+  const listing = redditListing.parse(await result.json())
+  const posts = cleanPosts(listing.data.children.flatMap(record => {
     const parsed = redditPost.safeParse(record)
     if (!parsed.success) return []
     const p = parsed.data.data
-    if (p.crosspost_parent || p.removed_by_category) return []
-    if (homepage && (p.is_self !== true || p.over_18 !== false || p.locked || p.archived || p.stickied || p.author === '[deleted]')) return []
-    if (homepage && (!hiringSubs.includes(p.subreddit.toLowerCase()) || !/\bhiring\b/i.test(p.title + ' ' + (p.link_flair_text ?? '')))) return []
+    if ((communities.length && !communities.includes(p.subreddit.toLowerCase())) || p.crosspost_parent ||
+      p.removed_by_category || p.locked || p.archived || p.stickied || p.over_18 || p.author === '[deleted]' ||
+      /^AutoModerator$/i.test(p.author) || rejectRedditOffer(p.title, p.link_flair_text ?? '')) return []
+    const hiringFlair = /^\s*[\[(]?\s*(?:hiring|help wanted|paid job|job opening)\s*[\])]?\s*$/i.test(p.link_flair_text ?? '')
+    if (publicDisplay && (p.is_self !== true || p.over_18 !== false)) return []
+    if (hiringOnly && !hiringFlair && !/^\s*(?:\[hiring\]|hiring\b)/i.test(p.title)) return []
     const published = new Date(p.created_utc * 1000)
     if (!Number.isFinite(published.getTime()) || p.selftext === '[removed]' || p.selftext === '[deleted]') return []
     return [{ source: 'reddit', url: 'https://www.reddit.com/r/' + p.subreddit + '/comments/' + p.id + '/',
-      title: p.title, body: p.selftext, author: p.author, posted_at: published.toISOString() }]
+      title: p.title, body: p.selftext, author: p.author, posted_at: published.toISOString(),
+      ...(hiringFlair && p.is_self === true && { tags: ['Hiring'] }) }]
   }), since)
+  return { posts, partial: Boolean(listing.data.after) }
+}
+
+function newestThreads(communities: readonly string[]) {
+  return apiURL('https://oauth.reddit.com/r/' + communities.join('+') + '/new', { limit: '100', raw_json: '1' })
+}
+
+// The chronological community listing can contain a submission before search
+// indexes its text. Search outside those communities unless the user restricted
+// their saved watchlist. The downstream qualifier still matches the exact skill.
+type RedditSearchOptions = { watchlist?: readonly string[]; reserveExtra?: () => Promise<boolean>; publicDisplay?: boolean }
+export async function readRedditLeads(query: string, since: Date,
+  { watchlist = [], reserveExtra, publicDisplay = false }: RedditSearchOptions = {}) {
+  if (redditRoute(publicDisplay) !== 'oauth') throw new Error('Approved Reddit API access is unavailable.')
+  const publicHiring = publicDisplay && !query
+  const match = researchMatchPlan(query)
+  const watched = [...new Set(watchlist.map(s => s.toLowerCase()))]
+  if (watched.length > 10 || watched.some(s => !/^[a-z0-9][a-z0-9_]{0,20}$/.test(s))) throw new Error('Invalid subreddit watchlist.')
+  const communities = watched.length ? watched : [...hiringSubs, ...(/\bshopify\b/i.test(query) ? shopifySubs : [])]
+  const path = watched.length ? '/r/' + watched.join('+') + '/search' : '/search'
+  const search = apiURL('https://oauth.reddit.com' + path, {
+    q: publicHiring ? '(title:hiring OR flair:hiring)' : socialQuery(query, ' AND '),
+    sort: 'new', t: 'day', type: 'link', limit: '75', raw_json: '1',
+    ...(watched.length > 0 && { restrict_sr: 'on' }),
+  })
+  const reads = [
+    { url: search, communities: watched, label: 'Reddit keyword search' },
+    { url: newestThreads(communities), communities, label: 'Newest posts in ' + communities.map(s => 'r/' + s).join(', ') },
+  ]
+  const unique = new Map<string, NormalizedPost>()
+  const checkedFeeds: string[] = [], unavailableFeeds: string[] = []
+  let partial = false, retryAt: Date | undefined, failure: unknown
+  for (const [i, read] of reads.entries()) {
+    try {
+      if (i && reserveExtra && !await reserveExtra()) { unavailableFeeds.push(read.label); break }
+      const page = await readRedditPage(read.url, since, read.communities, publicDisplay, publicHiring)
+      for (const post of page.posts) {
+        if (i && query && !matchResearchPost(match, post)) continue
+        unique.set(post.url, post)
+      }
+      checkedFeeds.push(read.label)
+      partial ||= page.partial
+    } catch (error) {
+      failure = error
+      unavailableFeeds.push(read.label)
+      if (error instanceof ProviderBackoff) { retryAt = error.retryAt; break }
+      if (error instanceof Error && /^Source returned HTTP (401|402|403)$/.test(error.message)) break
+    }
+  }
+  if (!checkedFeeds.length) throw failure
+  return { posts: [...unique.values()].sort((a, b) => b.posted_at.localeCompare(a.posted_at)),
+    checkedFeeds, unavailableFeeds, partial: partial || unavailableFeeds.length > 0, retryAt }
 }
 export const redditRecent: Adapter = {
-  search: (query, since) => searchReddit(socialQuery(query, ' AND '), since),
+  search: async (query, since, watches) => (await readRedditLeads(query, since, { watchlist: watches?.subreddits })).posts,
 }
-export function readRedditHiring(since: Date) {
-  const subs = hiringSubs.map(sub => 'subreddit:' + sub).join(' OR ')
-  return searchReddit('(' + subs + ') AND (title:hiring OR flair:hiring)', since, true)
+export function readRedditHiring(since: Date, reserveExtra: () => Promise<boolean>) {
+  return readRedditLeads('', since, { watchlist: hiringSubs, reserveExtra, publicDisplay: true })
 }

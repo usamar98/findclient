@@ -1,6 +1,7 @@
 'use client'
 import { useState, useTransition } from 'react'
 import { publicSearch } from '@/app/(public)/tools/actions'
+import { redditSearchParams, SourceSearchLinks } from '@/components/workspace/source-search-links'
 import { qualificationLabels, type LeadQualification } from '@/lib/lead-qualification-schema'
 type Hit = {
   title: string
@@ -16,30 +17,38 @@ const postedTime = new Intl.DateTimeFormat('en-US', {
 })
 export function PublicSearch({
   redditOnly = false,
-  initial = [],
-  initialLabel = '',
+  nativeSearch = false,
 }: {
   redditOnly?: boolean
-  initial?: readonly Hit[]
-  initialLabel?: string
+  nativeSearch?: boolean
 }) {
   const [term, setTerm] = useState('Shopify'),
-    [hits, setHits] = useState<readonly Hit[]>(initial),
-    [label, setLabel] = useState(initialLabel),
+    [hits, setHits] = useState<readonly Hit[]>([]),
+    [label, setLabel] = useState(''),
+    [manualQuery, setManualQuery] = useState<string>(),
+    [searched, setSearched] = useState(false),
     [busy, start] = useTransition()
   return (
     <div className="public-search">
       <form
         onSubmit={(e) => {
           e.preventDefault()
+          if (nativeSearch) {
+            window.location.assign('https://www.reddit.com/search/?' + redditSearchParams(term))
+            return
+          }
           start(async () => {
             try {
               const result = await publicSearch(term, redditOnly)
               setHits(result.hits)
               setLabel(result.mode)
+              setManualQuery(result.redditAccessPending ? term : undefined)
+              setSearched(result.searched === true)
             } catch {
               setHits([])
               setLabel('Search is unavailable. Please try again.')
+              setManualQuery(undefined)
+              setSearched(false)
             }
           })
         }}
@@ -55,8 +64,9 @@ export function PublicSearch({
             placeholder="Shopify theme development"
           />
         </label>
-        <button disabled={busy}>{busy ? 'Searching…' : 'Find requests'}</button>
+        <button disabled={busy}>{nativeSearch ? 'Search on Reddit ↗' : busy ? 'Searching…' : 'Find requests'}</button>
       </form>
+      {nativeSearch && <p>Automatic public results are unavailable. Open your search on Reddit to see recent threads.</p>}
       <p aria-live="polite">{label}</p>
       {hits.length > 0 ? (
         <ul>
@@ -85,7 +95,8 @@ export function PublicSearch({
           ))}
         </ul>
       ) : (
-        label && <p>Try a broader skill or a shorter phrase.</p>
+        manualQuery ? <p><SourceSearchLinks source="reddit" query={manualQuery} /></p>
+          : searched && <p>Try a broader skill or a shorter phrase.</p>
       )}
     </div>
   )

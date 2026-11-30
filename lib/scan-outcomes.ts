@@ -9,6 +9,7 @@ const localReasons: Record<string, string> = {
   unavailable: 'the AI provider was temporarily unavailable',
 }
 const labels: Record<string, string> = {
+  shopify_access_required: 'Direct Shopify Community monitoring needs publisher access',
   queued: 'Queued', running: 'Checking posts', complete: 'Complete', limited: 'Credit limit reached',
   skipped: 'Search paused or source removed', retrying: 'Waiting to retry', expired: 'Retry window ended',
   missing_exa: 'Indexed search key missing', missing_scorer: 'AI scoring key missing',
@@ -17,6 +18,8 @@ const labels: Record<string, string> = {
   retry_cooldown: 'Waiting for the source’s rate limit to reset',
   failed_database: 'Database operation failed after retries', failed_worker: 'Scan processing failed after retries',
   failed_source: 'Source request failed after retries', failed_cooldown: 'Source cooldown exceeds the scan window',
+  failed_reddit_access: 'Reddit commercial access is pending or was declined',
+  failed_reddit_config: 'Approved Reddit search needs API credentials or an enabled index connection',
   retry_upgrade: 'Waiting for the latest scan database migration. Saved posts will resume after the upgrade.',
   upgrade_required: 'Apply the latest scan database migration to enable text-based scoring',
 }

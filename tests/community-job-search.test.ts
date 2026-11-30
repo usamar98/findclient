@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { searchCommunityJobs } from '../lib/sources/community-job-search'
 import { researchSnapshot } from '../lib/live-research'
+import { shopifyAccess } from './fixtures/shopify-community'
 
 const now = Date.parse('2026-11-28T12:00:00Z')
 const when = (secondsAgo: number) => new Date(now - secondsAgo * 1_000).toISOString()
@@ -9,6 +10,7 @@ const since = new Date(when(300))
 const merchant = 'https://community.shopify.com'
 
 test('Jobs checks the merchant hiring board and attributes the original buyer rather than a reply that bumped an old topic', async t => {
+  shopifyAccess(t)
   t.mock.method(Date, 'now', () => now)
   const reads: string[] = []
   t.mock.method(globalThis, 'fetch', async (input: string | URL) => {
@@ -16,6 +18,7 @@ test('Jobs checks the merchant hiring board and attributes the original buyer ra
     reads.push(url)
     if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nDisallow: /search\nDisallow: /c/*.rss')
     if (url.endsWith('/posts.rss')) return new Response('<rss><channel><title>Forum posts</title></channel></rss>')
+    if (url.includes('/c/ask-offer/294.json')) return Response.json({ topic_list: { topics: [] } })
     if (url.includes('/c/job-listings/334.json')) {
       const topic = { category_id: 334, visible: true, closed: false, archived: false, bumped_at: when(1) }
       return Response.json({ topic_list: { topics: [
@@ -85,7 +88,52 @@ test('typed HN and Bluesky searches keep real hiring requests while excluding se
   assert.ok([...terms.values()].every(group => group.includes('Shopify developer') && group.includes('shopify hiring') && group.length <= 4))
 })
 
+test('Ask & Offer can supply a merchant brief outside the activity feed and skips seller offers before fetching threads', async t => {
+  shopifyAccess(t, 'community.shopify.com')
+  t.mock.method(Date, 'now', () => now)
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (input: string | URL) => {
+    const url = String(input)
+    requests.push(url)
+    assert.equal(new URL(url).hostname, 'community.shopify.com')
+    if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nAllow: /')
+    if (url.endsWith('/posts.rss')) return new Response('<rss><channel><title>Community</title></channel></rss>')
+    if (url.includes('/c/job-listings/')) return Response.json({ topic_list: { topics: [] } })
+    const topic = { category_id: 294, closed: false, visible: true, archived: false, created_at: when(18) }
+    if (url.includes('/c/ask-offer/')) return Response.json({ topic_list: { topics: [
+      { ...topic, id: 25, title: '[Offer] Shopify checkout development for hire' },
+      ...Array.from({length: 7}, (_, i) => ({...topic, id: 30 + i, title: 'Holiday gift wrapping guide'})),
+      { ...topic, id: 26, title: '[Ask] Need a developer to fix our checkout' },
+    ] } })
+    if (/\/t\/3\d\/1\.json$/.test(url)) {
+      const id = Number(new URL(url).pathname.split('/')[2])
+      return Response.json({ ...topic, id, slug: 'wrapping', title: 'Holiday gift wrapping guide',
+        post_stream: { posts: [{ post_number: 1, post_type: 1, hidden: false, username: 'member', created_at: when(18),
+          cooked: '<p>Some ideas for wrapping presents.</p>' }] } })
+    }
+    assert.equal(url, merchant + '/t/26/1.json')
+    return Response.json({ ...topic, id: 26, slug: 'checkout', title: '[Ask] Need a Shopify developer to fix our checkout',
+      post_stream: { posts: [{ post_number: 1, post_type: 1, hidden: false, username: 'merchant', created_at: when(18),
+        cooked: '<p>Our Shopify checkout fails. We are looking to hire someone for a $650 project.</p>' }] } })
+  })
+  const result = await searchCommunityJobs('shopify', '', since)
+  assert.deepEqual(result.posts.map(post => [post.url, post.posted_at]), [[merchant + '/t/checkout/26', when(18)]])
+  assert.ok(result.checkedFeeds?.includes('Shopify Ask & Offer'))
+  assert.ok(result.unavailableFeeds?.includes('Shopify developers (publisher access required)'))
+  assert.equal(requests.some(url => url.includes('/t/25/')), false)
+  assert.equal(requests.filter(url => url.includes('/t/')).length, 6)
+})
+
+test('choosing Shopify without keywords reports missing publisher access before any request', async t => {
+  shopifyAccess(t, '')
+  const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected network call') })
+  const read = await searchCommunityJobs('shopify', '', since)
+  assert.equal(read.status, 'access')
+  assert.equal(fetch.mock.callCount(), 0)
+})
+
 test('respect network cooldowns, throttling and the merchant category publisher rules', async t => {
+  shopifyAccess(t)
   t.mock.method(Date, 'now', () => now)
   const reads: string[] = []
   t.mock.method(globalThis, 'fetch', async (input: string | URL) => {
@@ -105,6 +153,6 @@ test('respect network cooldowns, throttling and the merchant category publisher 
   const shopify = await searchCommunityJobs('shopify', 'Shopify developer', since)
   assert.equal(shopify.status, 'checked')
   assert.equal(shopify.partial, true)
-  assert.deepEqual(shopify.unavailableFeeds, ['Shopify Job Listings'])
+  assert.deepEqual(shopify.unavailableFeeds, ['Shopify Job Listings', 'Shopify Ask & Offer'])
   assert.ok(!reads.some(url => url.includes('/c/')))
 })

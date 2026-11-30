@@ -8,8 +8,10 @@ import {
 } from '../lib/sources/shared'
 import { indexed, shopify } from '../lib/sources/discovery'
 import { bluesky, hn, stackexchange } from '../lib/sources/api'
-import { FeedAccessRestricted, searchForumFeeds, shopifyRecent } from '../lib/sources/forum-feeds'
+import { FeedAccessRestricted, searchForumFeeds, fetchShopifyResearchCandidates } from '../lib/sources/forum-feeds'
+import { shopifyAccess } from './fixtures/shopify-community'
 import { redditRecent, xRecent } from '../lib/sources/research-social'
+import { setRedditEnv } from './fixtures/reddit-env'
 import { nicheSchema } from '../lib/niche'
 const since = new Date('2025-08-01T00:00:00Z')
 const post: NormalizedPost = {
@@ -85,6 +87,7 @@ test('Bluesky uses public AppView search and retains only recent posts from the 
   assert.equal(posts[0].author, 'example.test')
 })
 test('Reddit adapter requests only indexed threads with a publication date', async (t) => {
+  setRedditEnv(t)
   const original = process.env.EXA_API_KEY
   process.env.EXA_API_KEY = 'test'
   t.after(() => {
@@ -190,14 +193,16 @@ test('Stack Overflow returns actual question creation dates and excludes stale o
 })
 
 test('Shopify reads newly created topics, honors crawl delay, and uses each open topic’s publication time', async t => {
+  shopifyAccess(t, 'community.shopify.com')
   const time = Date.parse('2026-11-25T12:03:12Z')
   t.mock.method(Date, 'now', () => time)
   const item = (link: string, published: string, closed = 'No') =>
-    '<item><title>Hiring developer</title><link>' + link + '</link><pubDate>' + published +
+    '<item><title>Hiring developer</title><link>' + link + '#post_1</link><description>We are hiring a developer.</description><pubDate>' + published +
     '</pubDate><discourse:topicClosed>' + closed + '</discourse:topicClosed></item>'
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url.endsWith('robots.txt')) return new Response('User-agent: *\nAllow: /\nCrawl-delay: 120')
-    assert.equal(url, 'https://community.shopify.com/latest.rss?order=created')
+    if (url.includes('/c/')) return Response.json({ topic_list: { topics: [] } })
+    assert.equal(url, 'https://community.shopify.com/posts.rss')
     assert.equal(init.next?.revalidate, 120)
     const host = 'https://community.shopify.com/t/'
     const fresh = new Date(time - 30000).toUTCString()
@@ -213,6 +218,7 @@ test('Shopify reads newly created topics, honors crawl delay, and uses each open
 })
 
 test('Reddit watchlists send path filters and reject unrelated communities returned by the index', async t => {
+  setRedditEnv(t)
   const saved = process.env.EXA_API_KEY
   process.env.EXA_API_KEY='test-only'
   t.after(()=>{if(saved===undefined) delete process.env.EXA_API_KEY; else process.env.EXA_API_KEY=saved})
@@ -268,21 +274,33 @@ test('denied and malformed feeds are unavailable, while an empty successful feed
   assert.equal(requests.some(url => url.includes('wordpress.org/support/')), false)
 })
 
-test('live Shopify reports a restricted feed and scheduled Shopify skips it without fetching', async t => {
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
+test('a missing or unrecognized commercial access scope does not issue Shopify requests', async t => {
+  shopifyAccess(t, 'community.shopify.com.other.test')
+  const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected network call') })
+  await assert.rejects(fetchShopifyResearchCandidates(since), FeedAccessRestricted)
+  await assert.rejects(shopify.search('Shopify', since), FeedAccessRestricted)
+  assert.equal(fetch.mock.callCount(), 0)
+})
+
+test('the Shopify adapter reports publisher restrictions when robots disallows all authorized paths', async t => {
+  shopifyAccess(t, 'community.shopify.com')
+  const fetch = t.mock.method(globalThis, 'fetch', async (url: string) => {
     assert.equal(url, 'https://community.shopify.com/robots.txt')
-    return new Response('User-agent: *\nDisallow: /latest.rss')
+    return new Response('User-agent: *\nDisallow: /')
   })
-  await assert.rejects(shopifyRecent.search('Shopify', since), FeedAccessRestricted)
-  assert.deepEqual(await shopify.search('Shopify', since), [])
+  await assert.rejects(shopify.search('developer', since), FeedAccessRestricted)
+  assert.equal(fetch.mock.callCount(), 1)
 })
 
 test('Shopify merchant feeds keep matching project requests that omit the job title and drop unrelated threads', async t => {
+  shopifyAccess(t, 'community.shopify.com')
+  t.mock.method(Date, 'now', () => Date.parse('2026-11-25T12:01:00Z'))
   const published = 'Wed, 25 Nov 2026 12:00:20 GMT'
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nAllow: /')
+    if (url.includes('/c/')) return Response.json({ topic_list: { topics: [] } })
     const row = (id: number, title: string) => '<item><title>' + title + '</title><link>https://community.shopify.com/t/thread/' +
-      id + '</link><pubDate>' + published + '</pubDate></item>'
+      id + '#post_1</link><description>' + title + '</description><pubDate>' + published + '</pubDate></item>'
     return new Response('<rss><channel>' + row(1, 'Need someone to fix my cart drawer') +
       row(2, 'Hiring a cashier at our Shopify store') + row(3, 'Help with developertools pricing') + '</channel></rss>')
   })
@@ -291,6 +309,7 @@ test('Shopify merchant feeds keep matching project requests that omit the job ti
 })
 
 test('official X and Reddit searches include buyer-language variants in one query and discard fresh reshares of older listings', async t => {
+  setRedditEnv(t)
   const since = new Date('2026-11-25T12:00:00Z')
   const posted = new Date(+since + 5_000)
   const searches: string[] = []
@@ -299,6 +318,7 @@ test('official X and Reddit searches include buyer-language variants in one quer
     if (url.hostname === 'www.reddit.com') return Response.json({ access_token: 'test', expires_in: 3600 })
     searches.push(url.hostname)
     const x = url.hostname === 'api.x.com'
+    if (!x && url.pathname.endsWith('/new')) return Response.json({data:{children:[]}})
     const query = url.searchParams.get(x ? 'query' : 'q')!
     assert.match(query, /"Shopify developer" OR/i)
     assert.match(query, /"Shopify" OR "Liquid"/)
@@ -316,7 +336,7 @@ test('official X and Reddit searches include buyer-language variants in one quer
       { ...row, id: 'bb22', removed_by_category: 'moderator' }].map(data => ({ kind: 't3', data })) } })
   })
   const [x, reddit] = await Promise.all([xRecent.search('Shopify developer', since), redditRecent.search('Shopify developer', since)])
-  assert.deepEqual(searches.sort(), ['api.x.com', 'oauth.reddit.com'])
+  assert.deepEqual(searches.sort(), ['api.x.com', 'oauth.reddit.com', 'oauth.reddit.com'])
   assert.deepEqual(x.map(post => post.url), ['https://x.com/tester/status/45'])
   assert.deepEqual(reddit.map(post => post.url), ['https://www.reddit.com/r/shopify/comments/ab12/'])
 })

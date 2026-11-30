@@ -4,6 +4,8 @@ import { admin } from './db/admin'
 import { missingDatabaseResource } from './db/missing-resource'
 import type { ScanJob } from './db/schema'
 import { adapters, providerKey, type NormalizedPost } from './sources'
+import { redditRoute } from './sources/reddit-access'
+import { readRedditLeads } from './sources/research-social'
 import { describeLead } from './ai'
 import { nicheSchema } from './niche'
 import { assessBuyer, buyerSchema, closedRequest } from './lead-intelligence'
@@ -12,6 +14,8 @@ import { evaluateScanPost, scanQualification, type ScoringIssue } from './scan-s
 import { qualificationLabels, qualifyLead } from './lead-qualification'
 import { ProviderBackoff, sourceIds } from './sources/shared'
 import { inPublicationWindow, maxJobAgeMs } from './research-windows'
+import { authorizedShopifyHosts } from './sources/shopify-access'
+import { FeedAccessRestricted } from './sources/forum-feeds'
 
 class SourceRequestFailed extends Error {}
 class ScanUpgradeRequired extends Error {}
@@ -58,6 +62,11 @@ async function runJob(job: ScanJob, deadline: number) {
     !row.sources.some((s) => s === source) || !row.profiles
   )
     return { scored: 0, inserted: 0, outcome: 'skipped' }
+  const reddit = source === 'reddit' ? redditRoute() : undefined
+  const shopifyHosts = source === 'shopify' ? authorizedShopifyHosts() : undefined
+  if (shopifyHosts && !shopifyHosts.length) return { scored: 0, inserted: 0, outcome: 'shopify_access_required' }
+  if (reddit === 'access') return { scored: 0, inserted: 0, outcome: 'failed_reddit_access' }
+  if (reddit === 'unconfigured' && job.candidates === null) return { scored: 0, inserted: 0, outcome: 'failed_reddit_config' }
   if (job.outcome === 'retry_upgrade') {
     // Avoid reserving another credit or calling the provider until the upgrade is visible.
     const { error: schemaError } = await service.from('scan_run_sources').select('local_scored').limit(0)
@@ -83,10 +92,28 @@ async function runJob(job: ScanJob, deadline: number) {
   const adapter = adapters[source]
   let candidates = job.candidates
   if (candidates === null) {
+    if (reddit) {
+      // Saved Reddit searches may share Exa with other platforms, or have an
+      // independent OAuth quota. Check the provider selected by this deployment.
+      const gate = await service.from('source_backoffs').select('retry_at').eq('source', providerKey(source)).maybeSingle()
+      if (gate.error) throw gate.error
+      if (gate.data && Date.parse(gate.data.retry_at) > Date.now()) throw new ProviderBackoff(new Date(gate.data.retry_at))
+    }
     try {
-      candidates = await adapter.search(phrase, since, niche)
+      if (reddit === 'oauth') {
+        const feed = await readRedditLeads(phrase, since, { watchlist: niche.subreddits })
+        if (feed.retryAt) {
+          const cooldown = await service.rpc('defer_source', { p_source: 'reddit', p_until: feed.retryAt.toISOString() })
+          if (cooldown.error) throw cooldown.error
+        }
+        candidates = feed.posts
+      } else candidates = await adapter.search(phrase, since, niche)
     } catch (error) {
       if (error instanceof ProviderBackoff) throw error
+      if (source === 'shopify' && error instanceof FeedAccessRestricted)
+        return { scored: 0, inserted: 0, outcome: 'shopify_access_required' }
+      if (reddit === 'oauth' && error instanceof Error && /^Source returned HTTP (401|403)$/.test(error.message))
+        return { scored: 0, inserted: 0, outcome: 'failed_reddit_access' }
       throw new SourceRequestFailed()
     }
     // Keep the same set of URLs on continuation and avoid another provider charge.
@@ -101,6 +128,7 @@ async function runJob(job: ScanJob, deadline: number) {
         .filter(
           (p) =>
             validPost(p, since, niche.negative_keywords) &&
+            (!shopifyHosts || shopifyHosts.some(host => new URL(p.url).hostname === host)) &&
             !closedRequest(p.title + ' ' + p.body),
         )
         .map((p) => [p.url, p]),

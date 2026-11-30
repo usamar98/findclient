@@ -1,6 +1,7 @@
 'use client'
 import { useActionState, useEffect, useRef, useState } from 'react'
 import { JobActions } from '@/components/workspace/job-actions'
+import { SourceSearchLinks } from '@/components/workspace/source-search-links'
 import { Qualification } from '@/components/workspace/qualification'
 import type { JobTracking } from '@/lib/job-tracking-model'
 import { isPaidSource, keylessSources, researchSourceLabels, researchSourceNotes, researchSources, researchWindows, type ResearchPost, type ResearchState, type ResearchStatus, type ResearchWindow } from '@/lib/live-research'
@@ -8,7 +9,7 @@ import { findFreshPosts } from './actions'
 
 const messages: Record<Exclude<ResearchStatus, 'checked'>, string> = {
   delayed: 'Source publication delay exceeds this window',
-  unconfigured: 'Search provider not configured', access: 'Provider denied access',
+  unconfigured: 'Search provider not configured', access: 'Automated access is restricted',
   cooldown: 'Provider rate limit', unavailable: 'Source unavailable', limit: 'Daily search limit reached',
 }
 const timestamp = new Intl.DateTimeFormat('en-US', {
@@ -119,7 +120,7 @@ export function ResearchForm({ initialQuery, initialSources, initialWindow, sear
     {state.error && <p role="alert">{state.error}</p>}
     {snapshot && !result && !pending && <p role="status">Your search settings changed. Select <strong>Search jobs</strong> to check the new selection.</p>}
     {result && <section aria-labelledby="research-results">
-      <h2 id="research-results" aria-live="polite">{jobs.length} {jobs.length === 1 ? 'hiring request' : 'hiring requests'}{possible.length > 0 && <> · {possible.length} possible {possible.length === 1 ? 'lead' : 'leads'}</>}{result.query && <> for “{result.query}”</>}</h2>
+      <h2 id="research-results" aria-live="polite">{checked ? <>{jobs.length} {jobs.length === 1 ? 'hiring request' : 'hiring requests'}{possible.length > 0 && <> · {possible.length} possible {possible.length === 1 ? 'lead' : 'leads'}</>}</> : 'No search results available'}{result.query && <> for “{result.query}”</>}</h2>
       <p>{researchWindows[result.minutes]} · Checked <time dateTime={result.checkedAt}>{timestamp.format(new Date(result.checkedAt))} UTC</time>
         {result.durationMs != null && <> · Search runtime <Runtime ms={result.durationMs} /></>}</p>
       {canWatch && <label className="research-watch"><input type="checkbox" checked={watch} onChange={e => setWatch(e.target.checked)} />Check again every minute while this tab is visible</label>}
@@ -133,6 +134,8 @@ export function ResearchForm({ initialQuery, initialSources, initialWindow, sear
           {!!source.unavailableFeeds?.length && <> · Unavailable: {source.unavailableFeeds.join(', ')}</>}
           {source.lastCheckedAt && <small className="research-coverage-note">Hiring feed last checked <time dateTime={source.lastCheckedAt}>{timestamp.format(new Date(source.lastCheckedAt))} UTC</time></small>}
           {researchSourceNotes[source.source] && <small className="research-coverage-note">{researchSourceNotes[source.source]}</small>}
+          {(source.source === 'reddit' || source.source === 'shopify') && (source.status === 'access' || source.status === 'unconfigured') &&
+            <small className="research-coverage-note"><SourceSearchLinks source={source.source} query={result.query} /></small>}
         </li>)}
         </ul>
       </details>

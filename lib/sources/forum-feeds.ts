@@ -3,7 +3,9 @@ import { XMLParser } from 'fast-xml-parser'
 import { Parser } from 'htmlparser2'
 import { z } from 'zod'
 import { matchResearchPost, researchMatchPlan } from '../research-matching'
+import { maxJobAgeMs } from '../research-windows'
 import { bodyText, cleanPosts, ProviderBackoff, remote, type Adapter, type NormalizedPost } from './shared'
+import { authorizedShopifyHosts } from './shopify-access'
 
 type PublishedFeed = {
   url: string
@@ -49,9 +51,12 @@ const hiringCategories = {
   shopify: { url: 'https://community.shopify.com/c/job-listings/334.json?order=created', id: 334 },
   forums: { url: 'https://forum.bubble.io/c/jobs-freelance/13.json?order=created', id: 13 },
 }
+const askAndOffer = { url: 'https://community.shopify.com/c/ask-offer/294.json?order=created', id: 294 }
+const sellerHeadline = /^\s*\[\s*(?:offer|for hire|app introduction)\s*\]|^\s*(?:available for hire|hire me)\b/i
+const buyerHeadline = /\[\s*(?:ask|hiring|request)\s*\]|\b(?:looking to hire|seeking (?:a |an )?(?:quote|developer|designer|partner)|need (?:a |an )?(?:developer|designer|expert)|help (?:adapting|fixing|building))\b/i
 const publicJobTopic = z.object({
   id: z.number().int().positive(), category_id: z.number().int(), visible: z.boolean(),
-  closed: z.boolean(), archived: z.boolean(), created_at: z.iso.datetime({ offset: true }),
+  closed: z.boolean(), archived: z.boolean(), created_at: z.iso.datetime({ offset: true }), title: z.string().optional(),
 })
 const firstJobPost = z.object({
   id: z.number().int().positive(), category_id: z.number().int(), closed: z.boolean(), archived: z.boolean(),
@@ -146,21 +151,15 @@ export class FeedAccessRestricted extends Error {
   constructor() { super('The publisher restricts access to this feed.') }
 }
 
-export const shopifyRecent: Adapter = {
-  search: (query, since) => searchFeed({
-    community: 'Shopify', url: 'https://community.shopify.com/latest.rss?order=created',
-    postPath: discourseTopic, source: 'shopify',
-  }, query, since),
-}
-
 export const shopify: Adapter = {
   async search(query, since) {
-    try {
-      return await shopifyRecent.search(query, since)
-    } catch (error) {
-      if (error instanceof FeedAccessRestricted) return []
-      throw error
+    const feed = await fetchShopifyResearchCandidates(since, undefined, { jobCardsOnly: true })
+    if (!feed.checked.length) {
+      if (feed.backoffs.length) throw new ProviderBackoff(new Date(Math.max(...feed.backoffs.map(gate => +gate.retryAt))))
+      throw new Error('The Shopify community feeds could not be checked.')
     }
+    const plan = researchMatchPlan(query)
+    return feed.posts.filter(post => !sellerHeadline.test(post.title) && (!query.trim() || matchResearchPost(plan, post)))
   },
 }
 
@@ -173,8 +172,7 @@ export async function searchForumFeeds(query: string, since: Date, cooldowns: Re
 // Busy support forums can push a job off the front page. Discourse's public
 // merchant Job Listings category retains the original topic creation dates.
 async function readJobTopics(source: keyof typeof hiringCategories, since: Date, rules: Awaited<ReturnType<typeof publisherRules>>, markPartial: () => void,
-  backoffs: { source: string; retryAt: Date }[]) {
-  const category = hiringCategories[source]
+  backoffs: { source: string; retryAt: Date }[], category = hiringCategories[source]) {
   const origin = new URL(category.url).origin
   const ttl = Math.max(60, ...agents.map(agent => rules.getCrawlDelay(agent) ?? 0))
   async function json(url: string) {
@@ -190,7 +188,12 @@ async function readJobTopics(source: keyof typeof hiringCategories, since: Date,
     return [row.data]
   })
   const inWindow = topics.filter(topic => Date.parse(topic.created_at) >= since.getTime() && Date.parse(topic.created_at) <= Date.now())
-  const open = inWindow.filter(topic => topic.category_id === category.id && topic.visible && !topic.closed && !topic.archived)
+  const open = inWindow.filter(topic => topic.category_id === category.id && topic.visible && !topic.closed && !topic.archived &&
+    !(source === 'shopify' && sellerHeadline.test(topic.title ?? '')))
+  // A busy Ask & Offer page mixes briefs, advertisements and support discussions.
+  if (source === 'shopify' && category.id === askAndOffer.id) {
+    open.sort((a, b) => Number(buyerHeadline.test(b.title ?? '')) - Number(buyerHeadline.test(a.title ?? '')))
+  }
   const limit = 6
   if (open.length > limit || (list.more_topics_url && (!topics.length || inWindow.length === topics.length))) markPartial()
   const results = await Promise.allSettled(open.slice(0, limit).map(async topic => {
@@ -198,7 +201,7 @@ async function readJobTopics(source: keyof typeof hiringCategories, since: Date,
     const parsed = firstJobPost.safeParse(response)
     if (!parsed.success || parsed.data.id !== topic.id) { markPartial(); return [] }
     const job = parsed.data
-    if (job.category_id !== category.id || job.closed || job.archived) return []
+    if (job.category_id !== category.id || job.closed || job.archived || (source === 'shopify' && sellerHeadline.test(job.title))) return []
     const op = job.post_stream.posts.map(post => firstAuthor.safeParse(post)).find(post => post.success)?.data
     if (!op) return []
     return cleanPosts([{ source, title: job.title, body: authorText(op.cooked), author: op.username,
@@ -218,10 +221,13 @@ async function readJobTopics(source: keyof typeof hiringCategories, since: Date,
 
 type FeedTask = { key: string; label: string; read(): Promise<NormalizedPost[]> }
 
-async function collectFeeds(tasks: FeedTask[], cooldowns: ReadonlyMap<string, number>) {
+async function collectFeeds(tasks: FeedTask[], cooldowns: ReadonlyMap<string, number>, reportProviderStatus = false) {
   const results = await Promise.allSettled(tasks.map(task =>
     (cooldowns.get(task.key) ?? 0) > Date.now() ? Promise.resolve(null) : task.read(),
   ))
+  if (reportProviderStatus && results.length && results.every(result => result.status === 'rejected' && result.reason instanceof FeedAccessRestricted)) {
+    throw new FeedAccessRestricted()
+  }
   const checked: string[] = []
   const unavailable: string[] = []
   const backoffs: { source: string; retryAt: Date }[] = []
@@ -235,6 +241,9 @@ async function collectFeeds(tasks: FeedTask[], cooldowns: ReadonlyMap<string, nu
       unavailable.push(community)
       if (result.status === 'rejected' && result.reason instanceof ProviderBackoff) {
         backoffs.push({ source: tasks[i].key, retryAt: result.reason.retryAt })
+      } else if (reportProviderStatus && result.status === 'fulfilled' && !backoffs.some(gate => gate.source === tasks[i].key)) {
+        const retry = cooldowns.get(tasks[i].key)
+        if (retry) backoffs.push({ source: tasks[i].key, retryAt: new Date(retry) })
       }
     }
   }
@@ -252,6 +261,10 @@ async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], 
   let sampled = false
   const markSampled = () => { sampled = true }
   const threadBackoffs: { source: string; retryAt: Date }[] = []
+  const source = communities[0].source
+  const permitted = authorizedShopifyHosts()
+  if (source === 'shopify' && !permitted.length) throw new FeedAccessRestricted()
+  const disabled: string[] = []
   function getRules(origin: string) {
     let permission = rules.get(origin)
     if (!permission) { permission = publisherRules(origin); rules.set(origin, permission) }
@@ -287,6 +300,10 @@ async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], 
     } })
   }
   for (const [i, community] of communities.entries()) {
+    if (source === 'shopify' && !permitted.some(host => new URL(community.url).hostname === host)) {
+      disabled.push(community.community + ' (publisher access required)')
+      continue
+    }
     // WordPress directs paid requests to jobs.wordpress.net. Its support
     // forums remain useful for technical research, not for public job cards.
     if (jobCardsOnly && community.entries === 'wordpress-posts') continue
@@ -300,20 +317,24 @@ async function liveFeeds(communities: readonly PublishedFeed[], keys: string[], 
       add({ ...community, url: 'https://wordpress.org/support/view/all-topics/feed/', entries: undefined }, key, 'WordPress topics', true)
     }
   }
-  if (includeJobListings || jobCardsOnly) {
-    const source = communities[0].source
+  if ((includeJobListings || jobCardsOnly) && (source !== 'shopify' || permitted.includes('community.shopify.com'))) {
     const origin = new URL(hiringCategories[source].url).origin
     tasks.unshift({ key: keys[0], label: source === 'shopify' ? 'Shopify Job Listings' : 'Bubble Jobs / Freelance', read: async () =>
       readJobTopics(source, since, await getRules(origin), markSampled, threadBackoffs) })
+    if (source === 'shopify') tasks.push({ key: keys[0], label: 'Shopify Ask & Offer', read: async () =>
+      readJobTopics(source, since, await getRules(origin), markSampled, threadBackoffs, askAndOffer) })
     if (source === 'forums') add({ community: 'WordPress Jobs', url: 'https://jobs.wordpress.net/feed/',
       postPath: /^\/job\/[\w-]+\/?$/, source, minCacheSeconds: 3600 }, wordpressJobsKey, 'WordPress Jobs')
   }
-  const result = await collectFeeds(tasks, cooldowns)
-  return { ...result, backoffs: [...result.backoffs, ...threadBackoffs], partial: sampled || result.unavailable.length > 0 }
+  const result = await collectFeeds(tasks, cooldowns, source === 'shopify')
+  const unavailable = [...result.unavailable, ...disabled]
+  const posts = source === 'shopify' && (jobCardsOnly || includeJobListings)
+    ? result.posts.filter(post => !sellerHeadline.test(post.title)) : result.posts
+  return { ...result, posts, unavailable, backoffs: [...result.backoffs, ...threadBackoffs], partial: sampled || unavailable.length > 0 }
 }
 
 export function fetchShopifyResearchCandidates(since: Date, cooldowns: ReadonlyMap<string, number> = new Map(), options: CommunityReadOptions = {}) {
-  return liveFeeds(shopifyFeeds, shopifyFeedKeys, since, cooldowns, options)
+  return liveFeeds(shopifyFeeds, shopifyFeedKeys, new Date(Math.max(+since, Date.now() - maxJobAgeMs)), cooldowns, options)
 }
 
 const livePublicFeeds: PublishedFeed[] = [

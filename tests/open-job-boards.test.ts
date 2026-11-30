@@ -41,6 +41,26 @@ test('Jobicy checks its publisher feed with hourly caching and keeps original ti
   assert.equal(calls.at(-1)?.href, calls[0].href)
 })
 
+test('Shopify job searches share a targeted Jobicy feed and qualify the work an employer describes', async t => {
+  t.mock.method(Date, 'now', () => now)
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL, options: RequestInit) => {
+    requests.push(url.href)
+    assert.match(url.searchParams.get('tag') ?? '', /shopify/)
+    assert.ok(url.searchParams.get('tag')!.length <= 70)
+    assert.equal(options.next?.revalidate, 3600)
+    return jobicy([
+      contract('storefront', {jobTitle: 'Ecommerce specialist', jobDescription: 'You will migrate our storefront to Shopify Plus.'}),
+      contract('sales', {jobTitle: 'Account executive', jobDescription: 'You will sell software to Shopify merchants.'}),
+    ])
+  })
+  const result = await searchOpenJobBoard('jobicy', day, 'Shopify developer')
+  await searchOpenJobBoard('jobicy', day, 'Shopify designer')
+  assert.equal(requests[0], requests[1])
+  const matches = result.posts.filter(job => matchJobListing(researchMatchPlan('Shopify developer'), job, false))
+  assert.deepEqual(matches.map(job => job.url), [sourceUrl + 'storefront'])
+})
+
 test('a pagination cooldown retains reviewed Jobicy results and requests a retry after provider backoff', async t => {
   t.mock.method(Date, 'now', () => now)
   t.mock.method(globalThis, 'fetch', async (url: URL) => url.searchParams.has('cursor')

@@ -7,6 +7,7 @@ import { requireUser } from '@/lib/db/server'
 import { getJobTracking, jobTrackingProof } from '@/lib/job-tracking'
 import { dailySearchSources, isDailySearchSource, researchSourceLabels, researchSourceNotes, type DailySearchSource } from '@/lib/research-catalog'
 import { validJobKeyword } from '@/lib/lead-title-search'
+import { SourceSearchLinks } from '@/components/workspace/source-search-links'
 import type { ResearchSource } from '@/lib/live-research'
 import { parseResearchWindow, researchWindows, type ResearchWindow } from '@/lib/research-windows'
 import './jobs.css'
@@ -67,6 +68,7 @@ async function Results({ filters }: { filters: Filters }) {
         {!!row.unavailableFeeds?.length && <> · Couldn’t check {row.unavailableFeeds.join(', ')}</>}
         {row.lastCheckedAt && <> · Last source check <time dateTime={row.lastCheckedAt}>{postedTime.format(new Date(row.lastCheckedAt))} UTC</time></>}
         {researchSourceNotes[row.source] && <> · {researchSourceNotes[row.source]}</>}
+        {row.source === 'shopify' && row.status === 'access' && <> · <SourceSearchLinks source={row.source} query={filters.query} /></>}
       </li>)}</ul>
     </details>
     {visible.length ? (
@@ -141,7 +143,7 @@ export default async function Jobs({ searchParams }: {
       <button type="submit">Search jobs</button>
     </form>
     <Suspense key={jobsUrl(filters, filters.page)} fallback={<p role="status">Checking job sources…</p>}>
-      {(filters.query || filters.source === 'shopify') && !validJobKeyword(filters.query)
+      {filters.query && !validJobKeyword(filters.query)
         ? <p role="status">Enter a job title or skill to search these sources.</p>
         : <Results filters={filters} />}
     </Suspense>

@@ -62,7 +62,7 @@ export async function loadDailyJobFeed(selectedSource?: DailySearchSource, minut
   const responses = await Promise.all(sources.map(async source => {
     const sourceStarted = performance.now()
     const useLiveSearch = validJobKeyword(keyword)
-    const direct = isPaidSource(source) || useLiveSearch ? await readSource(source) : undefined
+    const direct = isPaidSource(source) || useLiveSearch || source === 'shopify' ? await readSource(source) : undefined
     if (source === 'hn' || source === 'bluesky') {
       const hiring = (await shared).find(row => row.source === source) ?? empty(source, 'unavailable')
       if (direct) return combineHiringReads(direct, hiring)

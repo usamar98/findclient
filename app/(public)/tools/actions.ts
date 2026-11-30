@@ -2,7 +2,8 @@
 import { z } from 'zod'
 import { allowRequest } from '@/lib/limits'
 import { generateReply } from '@/lib/ai'
-import { searchPublic } from '@/lib/sources'
+import { ProviderBackoff, searchPublic } from '@/lib/sources'
+import { redditRoute } from '@/lib/sources/reddit-access'
 const ready = () =>
   Boolean(
     process.env.SUPABASE_SERVICE_ROLE_KEY &&
@@ -12,18 +13,30 @@ const forSearch = z.string().trim().min(2).max(80)
 export async function publicSearch(input: unknown, redditOnlyInput: unknown) {
   const skill = forSearch.parse(input),
     redditOnly = z.boolean().parse(redditOnlyInput)
+  if (redditOnly && redditRoute(true) === 'access')
+    return { mode: 'Automatic Reddit search is awaiting commercial public-display approval.', hits: [], redditAccessPending: true }
+  if (redditOnly && redditRoute(true) === 'unconfigured')
+    return { mode: 'The automatic Reddit search provider is not configured.', hits: [], redditAccessPending: true }
+  if (!ready())
+    return { mode: 'Live search is unavailable.', hits: [] }
   if (!(await allowRequest('public-search', 8, 3600, true)))
     return { mode: 'Please wait before searching again.', hits: [] }
-  if (!ready() || (redditOnly && !process.env.EXA_API_KEY))
-    return { mode: 'Live search is unavailable.', hits: [] }
   try {
     const posts = await searchPublic(skill, redditOnly)
     const hits = posts.map(({ title, url, source, posted_at, author, qualification }) => ({
       title, author, body: qualification.excerpt, url, source, posted_at, qualification,
     }))
     return { mode: hits.length ? 'Matching requests from the past 24 hours'
-      : 'No matching requests were found in the past 24 hours.', hits }
-  } catch {
+      : 'No matching requests were found in the past 24 hours.', hits, searched: true }
+  } catch (error) {
+    if (redditOnly && error instanceof Error) {
+      if (/^Source returned HTTP (401|402|403)$/.test(error.message))
+        return { mode: 'The provider declined the Reddit search. Open Reddit to search directly.', hits: [], redditAccessPending: true }
+      if (error instanceof ProviderBackoff || error.message === 'Source is cooling down.')
+        return { mode: 'Reddit search is cooling down. Try again later.', hits: [] }
+      if (error.message === 'Public search allowance reached.')
+        return { mode: 'The public Reddit search allowance has been reached. Try again later.', hits: [] }
+    }
     return { mode: 'The search providers are temporarily unavailable.', hits: [] }
   }
 }

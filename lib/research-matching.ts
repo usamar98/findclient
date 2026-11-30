@@ -18,8 +18,8 @@ const services: Service[] = [
   {
     role: /^shopify(?: (?:developers?|devs?|designers?|experts?|development(?: agenc(?:y|ies))?|agenc(?:y|ies)))?$/i,
     searches: ['Shopify', 'Liquid'], platform: 'shopify',
-    subject: /\b(?:shopify|hydrogen storefront|dawn theme|theme\.liquid|liquid (?:templates?|syntax|filters?|themes?))\b/i,
-    work: /\b(?:developers?|devs?|designers?|themes?|storefronts?|liquid|checkout|cart (?:drawers?|buttons?)|button colou?rs?|add to cart|metafields?|variants?|product pages?|sections?|webhooks?|storefront api|custom apps?|integrat\w*|redesign\w*)\b/i,
+    subject: /\b(?:shopify|hydrogen storefront|dawn theme|theme\.liquid|online store 2\.0|liquid (?:templates?|syntax|filters?|themes?))\b/i,
+    work: /\b(?:developers?|devs?|designers?|themes?|storefronts?|liquid|checkouts?|cart (?:drawers?|buttons?)|button colou?rs?|add to cart|metafields?|variants?|product pages?|sections?|webhooks?|storefront api|custom apps?|integrat\w*|redesign\w*|site speed|migrat(?:e|ion|ing)|core web vitals)\b/i,
   },
   {
     role: /^wordpress(?: (?:developers?|devs?|designers?|experts?|development))?$/i,
@@ -87,7 +87,7 @@ export function researchMatchPlan(input: string) {
 }
 
 type Plan = ReturnType<typeof researchMatchPlan>
-export type ResearchMatchKind = 'hiring' | 'help' | 'topic'
+export type ResearchMatchKind = 'hiring' | 'opportunity' | 'help' | 'topic'
 export type ResearchMatch = { kind: ResearchMatchKind; excerpt: string }
 
 const seller = /\b(?:hire me|for hire|open to work|seeking (?:work|clients|employment)|looking for (?:new |more |my next )?(?:clients|jobs?|work)|(?:available|availability) for (?:work|freelance|projects?|hire)|(?:i|we) (?:offer|provide) .{0,45}services|(?:i|we) help .{0,28}(?:brands?|merchants?|businesses|clients) (?:build|grow|scale)|i can help (?:you|your)|(?:dm|message|contact) (?:me|us) (?:for (?:a demo|my rates|our services)|today|if you need)|book (?:a|your) (?:free |discovery )?(?:call|demo)|use (?:our |my )?(?:discount|coupon) code|shop now|limited.time offer)\b/i
@@ -122,9 +122,14 @@ const qaBuyer = /\b(?:we(?:'re| are)?|i(?:'m| am)?|(?:my|our) (?:team|company|cl
 
 function trustedPlatform(post: Candidate) {
   if (post.source === 'shopify') return 'shopify'
-  if (post.source !== 'forums') return undefined
+  if (post.source !== 'forums' && post.source !== 'reddit') return undefined
   try {
-    const host = new URL(post.url).hostname
+    const url = new URL(post.url)
+    const host = url.hostname
+    if (post.source === 'reddit') {
+      if (['reddit.com', 'www.reddit.com'].includes(host) && /^\/r\/(?:shopify|shopifydev|shopifyappdev)\/comments\/[a-z0-9]+(?:\/|$)/i.test(url.pathname)) return 'shopify'
+      return undefined
+    }
     if (host === 'wordpress.org') return 'wordpress'
     if (host === 'community.webflow.com' || host === 'discourse.webflow.com') return 'webflow'
     if (host === 'forum.bubble.io') return 'bubble'
@@ -170,6 +175,26 @@ export function paidProjectRequest(passage: string) {
   return offerToPay.test(passage) ? delegateWork.exec(passage) : null
 }
 
+export function redditHiringTag(post: Candidate) {
+  return post.source === 'reddit' && (post.tags?.some(tag => /^hiring$/i.test(tag)) || /^\s*\[hiring\]/i.test(post.title))
+}
+
+// A merchant asking what a professional would charge for a concrete change
+// is worth reviewing even before a budget is agreed. Losing sales or asking
+// how to make a change alone says nothing about intent to buy.
+const merchantEstimate = /\b(?:(?:what|how much) (?:would|might|could) (?:an? (?:\w+ ){0,2}(?:agency|freelancer|developer|expert)|someone|you) (?:typically )?charge|(?:can|could) (?:someone|anyone|you) (?:give|send) (?:us|me) (?:a |an )?(?:quote|estimate)|(?:we|i)(?:'re| am| are)? (?:want|need|looking for) (?:a |an )?(?:quote|estimate))\b/i
+function shopifyEstimate(plan: Plan, post: Candidate, text: string) {
+  const service = plan.service
+  if (service?.platform !== 'shopify') return
+  const estimate = merchantEstimate.exec(text)
+  if (!estimate) return
+  const passage = text.slice(Math.max(0, estimate.index - 200), estimate.index + 230)
+  if (!/\b(?:my|our|we|us|me|I)\b/i.test(passage) || !service.work.test(passage) ||
+      !(trustedPlatform(post) === 'shopify' || service.subject.test(passage)) ||
+      !/\b(?:fix|rebuild|build|customi[sz]e|migrate|integrate|speed up|redesign|repair|implement|audit|set up|optimi[sz]e|convert)\b/i.test(passage)) return
+  return passage.trim()
+}
+
 // Bind an employer's request to the work it names. A biography earlier in the
 // post can mention a completely different role from the person being hired.
 function hiringSignal(plan: Plan, passage: string, titleContext: boolean, platformMatches: boolean) {
@@ -206,10 +231,16 @@ export function matchJobListing(plan: Plan, post: JobListing, browseAll: boolean
     fields.some(text => service.work.test(text)))
   if (matchesTitleGroups(plan.groups, ...headline) || matchesWork(headline)) return { kind: 'hiring', excerpt: post.title }
   const allowInferredWork = genericOpening.test(headline[0]) || Boolean(service?.subject.test(headline[0]))
+  const shopifyDeliveryRole = service?.platform === 'shopify' && /\b(?:e-?commerce|storefront|front[- ]?end|web production|migration|theme|liquid)\b/i.test(headline[0])
   for (let offset = 0; offset < post.body.length; offset += 200) {
     const passage = post.body.slice(offset, offset + 260)
-    const fields = [...headline, plainEvidence(passage).replace(teamMention, ' ')]
+    const duties = plainEvidence(passage).replace(teamMention, ' ')
+    const fields = [...headline, duties]
     if (matchesTitleGroups(plan.groups, ...fields) || (allowInferredWork && matchesWork(fields))) return { kind: 'hiring', excerpt: passage.trim() }
+    if (shopifyDeliveryRole && duties.split(/[.!?\n]/).some(sentence =>
+      service.subject.test(sentence) && /\b(?:build|implement|migrate|rebuild|redesign|customi[sz]e|integrate|optimi[sz]e)\b.{0,90}\b(?:checkouts?|themes?|storefronts?|stores?|apps?|integration|shopify)\b/i.test(sentence))) {
+      return { kind: 'hiring', excerpt: passage.trim() }
+    }
   }
   return null
 }
@@ -232,7 +263,11 @@ export function matchResearchPost(plan: Plan, post: Candidate): ResearchMatch | 
   const instructionalTitle = instruction.test(title)
   const paidBrief = paidProjectRequest(text.slice(0, 420))
   const canOfferJob = post.source !== 'stackexchange' || qaBuyer.test(text) || !!paidBrief
-  let best: ResearchMatch | null = null
+  if (!instructionalTitle && redditHiringTag(post) && (headlineIsLiteral || (headlineHasTopic && headlineHasWork))) {
+    return { kind: 'hiring', excerpt: post.title }
+  }
+  const estimate = !instructionalTitle && shopifyEstimate(plan, post, text)
+  let best: ResearchMatch | null = estimate ? { kind: 'opportunity', excerpt: estimate } : null
   // Source text can exceed a screen. Keep the evidence and subject within a short
   // passage so a hiring comment at the bottom of a long unrelated post cannot qualify it.
   for (const field of [post.title, post.body]) {

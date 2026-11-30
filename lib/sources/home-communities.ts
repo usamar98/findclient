@@ -1,9 +1,10 @@
 import type { ResearchCandidate } from '../research-catalog'
 import { stackexchange } from './api'
-import { fetchForumResearchCandidates, fetchShopifyResearchCandidates } from './forum-feeds'
+import { FeedAccessRestricted, fetchForumResearchCandidates, fetchShopifyResearchCandidates } from './forum-feeds'
 import { readIndieHiringPosts } from './indie-home-posts'
 import { searchMastodonJobs } from './mastodon-jobs'
 import { readOptedInX, readRedditHiring } from './research-social'
+import { redditRoute } from './reddit-access'
 import { commissionSearchTerms, readHiringSource, readHnJobStories, readOriginalBlueskyPosts } from './shared-hiring'
 import { ProviderBackoff } from './shared'
 
@@ -67,12 +68,14 @@ export async function readHomeCommunity(source: HomeCommunitySource, since: Date
       return checked(await stackexchange.search('hire', since), true)
     }
     if (source === 'reddit') {
-      if (process.env.HOME_REDDIT_PUBLIC_DISPLAY !== 'true') return skipped('access', 'Public display requires approved commercial Reddit access.')
-      if (!process.env.REDDIT_CLIENT_ID || !process.env.REDDIT_CLIENT_SECRET || !process.env.REDDIT_USER_AGENT) {
+      const route = redditRoute(true)
+      if (route === 'access') return skipped('access', 'Public display requires approved commercial Reddit access.')
+      if (route !== 'oauth') {
         return skipped('unconfigured', 'Reddit public search is awaiting its app credentials.')
       }
       if (!await reserveMetered()) return limited()
-      return checked(await readRedditHiring(since), true)
+      const feed = await readRedditHiring(since, reserveMetered)
+      return checked(feed.posts, true, feed.retryAt)
     }
     if (source === 'x') {
       const authors = new Set((process.env.HOME_X_OPTED_IN_AUTHORS ?? '').split(',')
@@ -90,6 +93,7 @@ export async function readHomeCommunity(source: HomeCommunitySource, since: Date
     if (feed.restricted) return skipped('access', 'The publisher restricts access to the matching pages.')
     return checked(feed.posts, feed.partial)
   } catch (error) {
+    if (error instanceof FeedAccessRestricted && source === 'shopify') return skipped('access', 'Direct Shopify Community monitoring needs publisher access.')
     if (error instanceof ProviderBackoff) return skipped('cooldown', 'The source asked us to retry later.', error.retryAt)
     if (error instanceof Error && /^Source returned HTTP (401|402|403)$/.test(error.message)) return skipped('access', 'The source declined this public search.')
     return skipped('unavailable', 'The source could not be checked.')

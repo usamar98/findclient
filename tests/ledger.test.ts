@@ -407,7 +407,7 @@ describe('Lead To Client Postgres ledger', { concurrency: false }, () => {
       skill: 'Shopify developer',
       keywords: ['variant image'],
       negative_keywords: [],
-      sources: ['hn', 'reddit'],
+      sources: ['hn', 'indiehackers'],
       active: true,
       min_intent: 60,
       pitch_style: '',
@@ -424,7 +424,7 @@ describe('Lead To Client Postgres ledger', { concurrency: false }, () => {
       'select source from scan_jobs where niche_id=$1 order by source',
       [niche],
     )
-    assert.deepEqual(jobs, [{ source: 'hn' }, { source: 'reddit' }])
+    assert.deepEqual(jobs, [{ source: 'hn' }, { source: 'indiehackers' }])
     const claimed = await query<{ source: string; lease: string }>(
       'select source,lease from claim_scan_jobs(100) where niche_id=$1',
       [niche],
@@ -437,6 +437,7 @@ describe('Lead To Client Postgres ledger', { concurrency: false }, () => {
       [niche],
     )
     assert.equal(second.length, 0)
+    await db.query("delete from source_backoffs where source='exa'")
     await assert.rejects(
       db.query('select save_niche($1,null,$2::jsonb)', [
         user,
@@ -673,13 +674,32 @@ describe('Lead To Client Postgres ledger', { concurrency: false }, () => {
     await db.query('select start_manual_scan($1,$2,$3,5)', [owner,niche,run])
     await db.query("update scan_jobs set available_at=now(),candidates=case when source='reddit' then '[{}]'::jsonb end where run_id=$1", [run])
     await db.query("select defer_source('exa',now()+interval '15 minutes')")
+    await db.query("select defer_source('reddit',now()+interval '15 minutes')")
     try {
       assert.deepEqual(await query('select source from claim_run_scan_jobs($1,8)', [run]), [{ source: 'reddit' }])
       await db.query("update scan_jobs set available_at=now(),lease=null where run_id=$1 and source='reddit'", [run])
       const global = await query<{source:string}>('select source from claim_scan_jobs(100) where run_id=$1', [run])
       assert.deepEqual(global, [{ source: 'reddit' }])
     } finally {
-      await db.query("delete from source_backoffs where source='exa'")
+      await db.query("delete from source_backoffs where source in ('exa','reddit')")
+    }
+  })
+
+  it('dynamic Reddit scans check their selected provider in the worker while indexed sources wait in the queue', async () => {
+    const user = await newUser(10)
+    const [{ id: niche }] = await query<{ id: string }>(
+      "insert into niches(user_id,skill,keywords,sources,active) values($1,'Design',array['design'],array['reddit','indiehackers'],true) returning id", [user])
+    await db.query("select defer_source('exa',now()+interval '15 minutes')")
+    await db.query("select defer_source('reddit',now()+interval '15 minutes')")
+    try {
+      await db.query('select enqueue_scans()')
+      assert.deepEqual(await query('select source from claim_scan_jobs(100) where niche_id=$1', [niche]), [{source: 'reddit'}])
+      const run = randomUUID()
+      await db.query('select start_manual_scan($1,$2,$3,5)', [user,niche,run])
+      assert.deepEqual(await query('select source from claim_run_scan_jobs($1,8)', [run]), [{source: 'reddit'}])
+      assert.deepEqual(await query('select source from scan_jobs where run_id=$1 and available_at>now() and lease is null', [run]), [{source: 'indiehackers'}])
+    } finally {
+      await db.query("delete from source_backoffs where source in ('reddit','exa')")
     }
   })
 

@@ -2,9 +2,9 @@ export const toolPages = {
   'reddit-lead-finder': {
     title: 'Free Reddit lead finder for freelancers',
     description:
-      'Search public Reddit requests for your freelance skill and review up to three source links without signing in.',
+      'Find original Reddit hiring threads for your freelance skill and check the buyer’s request before you reply.',
     quick:
-      'Enter a skill or a problem you solve to find up to three public Reddit requests. Open the original thread, check its age and read the community rules before replying. A clear request for a deliverable, estimate or recommendation gives you a stronger reason to offer help.',
+      'Enter a skill or a problem you solve. Look for buyers asking for a deliverable, an estimate or a recommendation. Open the original thread to check when it was posted and whether the project is still open.',
     question: 'How do I recognize a useful Reddit lead?',
     answer:
       'Look for a buyer who describes what needs changing and gives a constraint such as a deadline, platform or budget. Read the replies to see whether the original request is still open.',
@@ -12,12 +12,12 @@ export const toolPages = {
       {
         question: 'How many results appear?',
         answer:
-          'The free finder returns up to three matching threads. A narrow query or limited indexing can produce fewer results.',
+          'With approved public-display access, the finder shows up to three qualifying requests from the past 24 hours. You can also search on Reddit directly, with the newest results first.',
       },
       {
         question: 'Where does Reddit search data come from?',
         answer:
-          'Live search uses indexed public pages through the configured search provider. The preview includes a dated sample that links to the original Reddit posts.',
+          'Automatic discovery requires approved commercial access. The app uses Reddit OAuth when configured, or an authorized search index. While public display is unavailable, the finder opens your query on Reddit.',
       },
     ],
   },
@@ -67,26 +67,3 @@ export const toolPages = {
   },
 } as const
 export type ToolName = keyof typeof toolPages
-export const redditSnapshot = [
-  {
-    title: 'Shopify page layout and graphics for two existing pages',
-    body: 'The buyer describes two pages, a fixed budget and a short design update.',
-    posted_at: '2026-11-17',
-    url: 'https://www.reddit.com/r/shopifyDev/comments/1xyed5m/looking_for_a_shopify_developer_for_minor_website/',
-    source: 'reddit',
-  },
-  {
-    title: 'Pre-launch Shopify design, SEO and mobile improvements',
-    body: 'A merchant asks for a phased implementation quote on an unpublished Clarity theme.',
-    posted_at: '2026-11-06',
-    url: 'https://www.reddit.com/r/ShopifyAppDev/comments/1xpnnsm/hiring_shopify_designer_needed_for_prelaunch/',
-    source: 'reddit',
-  },
-  {
-    title: 'Custom Shopify storefront designers and developers',
-    body: 'An ecommerce team requests relevant store examples, availability and pricing for theme development.',
-    posted_at: '2026-08-09',
-    url: 'https://www.reddit.com/r/GraphicDesignServices/comments/1vjf8j4/hiring/',
-    source: 'reddit',
-  },
-]

@@ -1,7 +1,7 @@
 import { advertisedPay, excludedContract } from './contract-evidence'
 import { type LeadCategory, type LeadQualification } from './lead-qualification-schema'
 import type { ResearchCandidate } from './research-catalog'
-import { commercialInquiry, matchJobListing, matchLeadTitle, matchResearchPost, researchMatchPlan } from './research-matching'
+import { commercialInquiry, matchJobListing, matchLeadTitle, matchResearchPost, requestedOccupation, researchMatchPlan } from './research-matching'
 import { inPublicationWindow, maxJobAgeMs } from './research-windows'
 import { posterWebsite } from './site-audit/target'
 
@@ -77,7 +77,8 @@ export function qualifyLead(post: ResearchCandidate, query: string | readonly st
 
   const queries = typeof query === 'string' ? [query] : query
   const browse = queries.every(term => !term.trim())
-  const unique = new Set(queries.map(term => term.trim()).filter(term =>
+  const services = browse && !listing && post.source === 'shopify' ? ['Shopify', requestedOccupation(text) ?? ''] : queries
+  const unique = new Set(services.map(term => term.trim()).filter(term =>
     term && term.toLowerCase().split(/\s+/).some(word => !genericTerms.has(word))))
   let category: Exclude<LeadCategory, 'D'> | undefined
   let excerpt = ''
@@ -92,8 +93,9 @@ export function qualifyLead(post: ResearchCandidate, query: string | readonly st
     if (!match) continue
     if (match.kind === 'topic' && anotherOpening.test(text)) continue
     const explicit = match.kind === 'hiring'
-    const tentative = !listing && commercialInquiry(match.excerpt) && !(explicit && directOffer.test(match.excerpt))
+    const tentative = match.kind === 'opportunity' || (!listing && commercialInquiry(match.excerpt) && !(explicit && directOffer.test(match.excerpt)))
     const tier = tentative ? 'B' : explicit ? 'A' : 'C'
+    if (browse && !listing && tier === 'C') continue
     const relevance = matchLeadTitle(plan, candidate.title) || matchLeadTitle(plan, match.excerpt) ? 25 : 18
     if (!category || tier < category || (tier === category && relevance > service)) {
       category = tier

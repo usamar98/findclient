@@ -4,6 +4,7 @@ import { researchMatchPlan, matchResearchPost } from '../lib/research-matching'
 import { fetchForumResearchCandidates, fetchShopifyResearchCandidates } from '../lib/sources/forum-feeds'
 import { readHomeCommunity } from '../lib/sources/home-communities'
 import { researchSnapshot } from '../lib/live-research'
+import { shopifyAccess } from './fixtures/shopify-community'
 
 const merchant = 'https://community.shopify.com'
 const developer = 'https://community.shopify.dev'
@@ -18,6 +19,7 @@ const item = (url: string, title: string, body: string, age = 30) =>
   ']]></description><pubDate>' + instant(age) + '</pubDate></item>'
 
 test('Shopify merchant and developer research capture original posts and replies published inside the window', async t => {
+  shopifyAccess(t)
   t.mock.method(Date, 'now', () => time)
   const requests: string[] = []
   t.mock.method(globalThis, 'fetch', async (url: string) => {
@@ -129,6 +131,7 @@ test('public cards use WordPress Jobs while research also includes technical sup
 })
 
 test('shopify feed cooldowns and publisher errors retain the other community', async t => {
+  shopifyAccess(t)
   t.mock.method(Date, 'now', () => time)
   const requests: string[] = []
   t.mock.method(globalThis, 'fetch', async (url: string) => {
@@ -152,6 +155,7 @@ test('shopify feed cooldowns and publisher errors retain the other community', a
 })
 
 test('longer windows supplement activity with newly created topics and mark truncated windows', async t => {
+  shopifyAccess(t)
   t.mock.method(Date, 'now', () => time)
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (url.endsWith('/robots.txt')) return allow()

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { cleanPosts, remote, type Adapter } from './shared'
+import { redditRoute, rejectRedditOffer } from './reddit-access'
 export { shopify } from './forum-feeds'
 
 const forumThreadPaths: Record<string, RegExp> = {
@@ -24,6 +25,7 @@ const exaHit = z.object({
 export function indexed(source: keyof typeof scopes): Adapter {
   return {
     async search(query, since, watches) {
+      if (source === 'reddit' && redditRoute() === 'access') throw new Error('Commercial Reddit access is awaiting approval.')
       const key = process.env.EXA_API_KEY
       if (!key) throw new Error('Indexed source search is not configured.')
       const domains: readonly string[] = scopes[source]
@@ -38,7 +40,7 @@ export function indexed(source: keyof typeof scopes): Adapter {
           includeDomains: paths,
           startPublishedDate: since.toISOString(),
           numResults: 8,
-          contents: { highlights: { maxCharacters: 1200 } },
+          ...(source !== 'reddit' && { contents: { highlights: { maxCharacters: 1200 } } }),
         }),
       })
       const raw = z
@@ -68,6 +70,7 @@ export function indexed(source: keyof typeof scopes): Adapter {
           )
             return []
           if (source === 'reddit') {
+            if (rejectRedditOffer(p.title)) return []
             const community = /^\/r\/([a-z0-9_]+)\/comments\/[a-z0-9]+(?:\/[^/.]+)?\/?$/i.exec(u.pathname)?.[1].toLowerCase()
             if (!community || (communities.length && !communities.includes(community))) return []
           }
@@ -82,7 +85,8 @@ export function indexed(source: keyof typeof scopes): Adapter {
               source,
               title: p.title,
               url: p.url,
-              body: p.highlights?.join(' ') ?? '',
+              // A Reddit result can highlight a reply instead of the original buyer's words.
+              body: source === 'reddit' ? '' : p.highlights?.join(' ') ?? '',
               posted_at: p.publishedDate,
               ...(dayOnly ? { posted_precision: 'day' as const } : {}),
               author: p.author ?? '',

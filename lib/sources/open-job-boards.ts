@@ -117,9 +117,11 @@ export async function searchOpenJobBoard(source: Board, since: Date, keyword = '
   }
 
   if (source === 'jobicy') {
-    // All requests share these pages, independently of keyword and time-window filters.
-    // Jobicy asks for hourly-or-less synchronization and serves delayed postings.
+    // Shopify searches share an hourly publisher query across visitors.
     const url = new URL('https://jobicy.com/api/jobs?count=50')
+    if (titleWords(keyword).includes('shopify')) {
+      url.searchParams.set('tag', 'shopify,liquid,"hydrogen storefront","dawn theme","online store 2.0"')
+    }
     const cursors = new Set<string>()
     const deadline = performance.now() + 8000
     const pageLimit = 12

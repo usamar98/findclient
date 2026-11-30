@@ -1,35 +1,25 @@
 import 'server-only'
 import { unstable_cache } from 'next/cache'
 import { cache } from 'react'
-import { admin } from './db/admin'
+import { reserveProviderRead } from './provider-allowance'
 import { mergeHomeOpportunities, selectHomeOpportunities, type SourceOpportunity } from './home-opportunity-selection'
 import type { HomeOpportunitySnapshot, HomeReadStatus, HomeSourceStatus } from './home-opportunity-types'
 import { researchSources, type ResearchSourceId } from './research-catalog'
 import { maxJobAgeMs } from './research-windows'
 import { searchContractBoard } from './sources/contract-boards'
 import { readHomeCommunity } from './sources/home-communities'
+import { redditRoute } from './sources/reddit-access'
 import { searchOpenJobBoard } from './sources/open-job-boards'
 import { searchPublicProjects } from './sources/public-projects'
 import { ProviderBackoff } from './sources/shared'
+import { authorizedShopifyHosts } from './sources/shopify-access'
 
 type SourceResult = HomeSourceStatus & { checkedAt: number; opportunities: SourceOpportunity[] }
 const hourlySources = new Set<ResearchSourceId>(['weworkremotely', 'jobicy', 'indiehackers', 'x', 'reddit'])
 
-// Only opted-in, metered community adapters call this. Public boards and feeds
-// can be read independently of Supabase, authentication and workspace data.
-async function reserveMetered() {
-  const limit = Number(process.env.LIVE_RESEARCH_DAILY_PROVIDER_LIMIT?.trim() || 100)
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2147483647) return false
-  const { data, error } = await admin().rpc('allow_request', {
-    p_key: 'live-metered:project', p_limit: limit, p_window: 86400,
-  })
-  if (error) throw new Error('Public source quota unavailable.')
-  return data === true
-}
-
 async function readFeed(source: ResearchSourceId, since: Date) {
   if (source !== 'weworkremotely' && source !== 'remoteok' && source !== 'github' && source !== 'jobicy' && source !== 'jobtech') {
-    return readHomeCommunity(source, since, reserveMetered)
+    return readHomeCommunity(source, since, reserveProviderRead)
   }
   const feed = source === 'jobicy' || source === 'jobtech' ? await searchOpenJobBoard(source, since)
     : source === 'github' ? await searchPublicProjects(source, since) : await searchContractBoard(source, since)
@@ -74,9 +64,9 @@ async function readPublicSource(source: ResearchSourceId): Promise<SourceResult>
 // A deployment can remove public-display permission while the Data Cache persists.
 // Include non-secret display settings in its key so old cards cannot reappear.
 function publicDisplayScope(source: ResearchSourceId) {
+  if (source === 'shopify') return authorizedShopifyHosts().join(',')
   if (source === 'x') return process.env.X_BEARER_TOKEN ? process.env.HOME_X_OPTED_IN_AUTHORS ?? '' : ''
-  if (source === 'reddit') return String(process.env.HOME_REDDIT_PUBLIC_DISPLAY === 'true' &&
-    Boolean(process.env.REDDIT_CLIENT_ID && process.env.REDDIT_CLIENT_SECRET && process.env.REDDIT_USER_AGENT))
+  if (source === 'reddit') return redditRoute(true)
   if (source === 'indiehackers') return String(process.env.HOME_INDIEHACKERS_INDEX === 'true' && Boolean(process.env.EXA_API_KEY))
   return ''
 }

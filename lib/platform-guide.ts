@@ -1,6 +1,6 @@
 import { dailyJobSources, keylessSources, paidSources, researchSourceLabels, researchSources, type ResearchSourceId } from './research-catalog'
 
-export const platformGuideUpdated = '2026-11-28'
+export const platformGuideUpdated = '2026-11-30'
 
 const sourceList = new Intl.ListFormat('en', { type: 'conjunction' })
 export const dailySourceNames = sourceList.format(dailyJobSources.map(id => researchSourceLabels[id]))
@@ -8,9 +8,9 @@ export const browseSourceNames = sourceList.format(paidSources.map(id => researc
 export const platformGuideAnswer =
   `Lead To Client searches ${researchSources.length} public sources in Live Research. Its 24-hour Jobs feed covers ${dailySourceNames}. Each result links to the original hiring post, contract listing or bounty so you can check the terms and apply.`
 export const platformAccessAnswer =
-  `${keylessSources.length} Live Research sources work without API keys. They are ${sourceList.format(keylessSources.map(id => researchSourceLabels[id]))}. Direct Reddit and X searches require configured platform credentials. Reddit and X can also use the Exa search index, which Indie Hackers requires. Indexed posts may appear later than posts from a direct feed.`
+  `${keylessSources.length} Live Research sources use feeds or APIs without API keys: ${sourceList.format(keylessSources.map(id => researchSourceLabels[id]))}. Shopify Community also requires publisher permission for the specific forum. Reddit requires commercial approval for automated discovery. With approval, the app can use Reddit OAuth or a configured Exa index. X can use platform credentials or Exa. Indie Hackers requires Exa. Indexed posts may appear later than posts from a direct feed.`
 export const platformBrowseAnswer =
-  `Open Jobs to browse openings from ${dailyJobSources.length} sources over the past 24 hours. Enter a role such as “Shopify developer” to also check Shopify Community Job Listings and search Hacker News and Bluesky for original hiring requests. Select a shorter window to filter by publication time. In Live Research, you can browse ${browseSourceNames} with the job title left blank. A linked Telegram account can browse with /jobs, search with /search, or watch a skill with /watch. Jobs and Live Research use no scoring credits.`
+  `Open Jobs to browse openings from ${dailyJobSources.length} sources over the past 24 hours. Enter “Shopify developer” to search job boards and original hiring posts on Hacker News and Bluesky. When publisher access is configured, the search also checks Shopify Community. Select a shorter window to filter by publication time. In Live Research, you can browse ${browseSourceNames} with the job title left blank. A linked Telegram account can browse with /jobs, search with /search, or watch a skill with /watch. Jobs and Live Research use no scoring credits.`
 export const platformFreshnessAnswer =
   'Choose “Past 15 minutes” to see matching posts published in the 15 minutes ending at the search’s “Checked” time. A post exactly 15 minutes old qualifies. Lead To Client shows both times in UTC and requires a precise publication timestamp. If a listing reaches a feed after that window closes, try “Past hour” or “Past 24 hours”.'
 export const platformTimingNote =
@@ -41,14 +41,14 @@ const descriptions: Record<ResearchSourceId, SourceDescription> = {
     url: 'https://api.stackexchange.com/docs/questions',
   },
   shopify: {
-    detail: 'Checks merchant and developer community feeds for topics and replies. A new reply can qualify on its own publication time and link directly to that reply.',
-    freshness: 'Age uses the RSS publication time of the topic or individual reply. Each community feed has a cache interval of at least 60 seconds. A longer delay requested by the publisher takes precedence.',
-    reference: 'Shopify Community posts feed',
-    url: 'https://community.shopify.com/posts.rss',
+    detail: 'Direct collection requires publisher permission for each community. Authorized merchant searches include Job Listings and Ask & Offer. A request for a professional estimate on concrete store work can qualify as a possible lead. Ordinary troubleshooting stays in discussions.',
+    freshness: 'Age uses the original publication time of the buyer’s topic or individual request. A vendor replying to an older thread does not renew the brief. Each authorized feed has a cache interval of at least 60 seconds and observes longer publisher delays.',
+    reference: 'Shopify Community terms',
+    url: 'https://community.shopify.com/tos',
   },
   reddit: {
-    detail: 'Finds recent public Reddit threads through configured Reddit access or the Exa index. Open the subreddit thread to read the original request and its community rules.',
-    freshness: 'With direct access, each search requests the newest matching threads without caching the response and uses Reddit’s thread creation time. With Exa, visibility depends on indexing and a precise publication time. Neither route has a verified delivery interval.',
+    detail: 'With approved commercial access, the direct reader searches by skill and checks new posts in relevant or watched subreddits. Hiring flair and the buyer’s own words help identify requests. Seller offers, removed threads and closed listings are filtered. Public previews require separate display permission.',
+    freshness: 'Direct searches use the original Reddit thread creation time. The indexed route requires authorized access and a precise publication timestamp. Search indexing and rate limits can delay or narrow coverage.',
     reference: 'Reddit search API',
     url: 'https://www.reddit.com/dev/api/#GET_search',
   },

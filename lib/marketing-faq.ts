@@ -26,7 +26,7 @@ function qa(question: string, answer: string): MarketingFaqItem {
 
 const reddit = qa(
   'Where do Reddit freelance leads come from?',
-  'Live Research searches public Reddit threads directly when Lead To Client has approved Reddit API access. It can also use the Exa search index when configured. Saved Reddit scans use Exa. Check Platform coverage after a live search to see which route ran, then open the original subreddit thread to read the hiring request.',
+  'With commercial approval and configured Reddit OAuth, Live Research and saved scans search by skill and check new threads in relevant or watched subreddits. The app can use an authorized search index when direct credentials are unavailable. Platform coverage shows restricted access when automatic search is unavailable. You can also open the search directly on Reddit.',
 )
 const publishing = qa(
   'Does Lead To Client post pitches or send direct messages for me?',
@@ -119,7 +119,7 @@ export const faqGroups: FaqGroup[] = [
         platformAccessAnswer),
       reddit,
       qa('How can I find Shopify merchants requesting freelance help?',
-        'Select Shopify Community and search for the task a merchant might describe, such as “checkout redirect” or “theme migration”. Open the matching topic or reply to see what the merchant has tried and whether they invite paid help. You can also choose Shopify Community in a saved service search.'),
+        'Search Jobs for “Shopify developer” to check supported boards and hiring communities. With publisher permission, Shopify Community searches also cover Job Listings and Ask & Offer on the merchant forum. Merchant requests for a quote to fix a checkout or rebuild a theme appear as possible leads. A buyer explicitly hiring qualifies for hiring alerts. You can also open the original Shopify boards directly from restricted-source coverage.'),
       qa('Can Hacker News comments turn up freelance projects?',
         'Yes. A public Hacker News comment can contain an employer’s contract brief even when the parent thread is several weeks old. Live Research uses the comment’s own publication time. You can also add specific Hacker News thread IDs or item links to a saved search.'),
       qa('Can I monitor Bluesky and X for freelance work?',

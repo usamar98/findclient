@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { shopifyAccess } from './fixtures/shopify-community'
 import { readHomeCommunity } from '../lib/sources/home-communities'
 import { originalIndiePost } from '../lib/sources/indie-home-posts'
 import { readHnJobStories } from '../lib/sources/shared-hiring'
@@ -92,6 +93,7 @@ test('HN top-level job stream checks original item type, id, timestamp and closu
 })
 
 test('a vendor replying to an old Shopify job cannot become a fresh homepage opening', async t => {
+  shopifyAccess(t)
   t.mock.method(Date, 'now', () => Date.parse(posted) + 60_000)
   const topic = 'https://community.shopify.com/t/theme-designer/999'
   const entry = (post: number) => '<item><title>We need a theme designer</title><link>' + topic + '#post_' + post +
@@ -125,7 +127,8 @@ test('the public Reddit feed accepts original hiring posts in its selected commu
     const url = new URL(raw)
     if (url.hostname === 'www.reddit.com') return Response.json({access_token:'test',expires_in:60})
     assert.equal(url.hostname,'oauth.reddit.com')
-    assert.equal(url.searchParams.get('t'),'day')
+    if (url.pathname.endsWith('/search')) assert.equal(url.searchParams.get('t'),'day')
+    else assert.equal(url.pathname,'/r/forhire+freelance_forhire+designjobs/new')
     const children = [job,{...job,id:'b',subreddit:'other'},{...job,id:'c',crosspost_parent:'t3_ori'},
       {...job,id:'d',author:'[deleted]'},{...job,id:'e',over_18:true},{...job,id:'f',locked:true}]
     return Response.json({data:{children:children.map(data => ({kind:'t3',data}))}})

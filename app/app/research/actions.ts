@@ -3,7 +3,9 @@
 import { requireUser } from '@/lib/db/server'
 import { admin } from '@/lib/db/admin'
 import { adapters, providerKey, ProviderBackoff } from '@/lib/sources'
-import { redditRecent, xRecent } from '@/lib/sources/research-social'
+import { readRedditLeads, xRecent } from '@/lib/sources/research-social'
+import { redditRoute } from '@/lib/sources/reddit-access'
+import { reserveProviderRead } from '@/lib/provider-allowance'
 import { FeedAccessRestricted, forumFeedKeys, shopifyFeedKeys, fetchForumResearchCandidates, fetchShopifyResearchCandidates } from '@/lib/sources/forum-feeds'
 import { searchKeylessNetwork } from '@/lib/sources/keyless-research'
 import { paidListings } from '@/lib/daily-jobs'
@@ -17,7 +19,6 @@ function liveProvider(id: ResearchSourceId) {
   if (isPaidSource(id)) return id
   if (id === 'forums') return 'forums'
   if (id === 'x' && process.env.X_BEARER_TOKEN) return 'x'
-  if (id === 'reddit' && process.env.REDDIT_CLIENT_ID && process.env.REDDIT_CLIENT_SECRET && process.env.REDDIT_USER_AGENT) return 'reddit'
   return providerKey(id)
 }
 
@@ -44,25 +45,30 @@ export async function findFreshPosts(_previous: ResearchState, form: FormData): 
   const hiringSources = input.sources.filter(id => id === 'hn' || id === 'bluesky')
   const shared = hiringSources.length ? readSharedHiringFeed(hiringSources, since).catch(() =>
     hiringSources.map(source => ({ source, status: 'unavailable' as const, indexed: false as const, posts: [], partial: true }))) : Promise.resolve([])
+  async function reserveRead() {
+    const daily = await db.rpc('allow_request', { p_key: 'live-metered:' + user.id, p_limit: 40, p_window: 86400 })
+    if (daily.error) throw new Error('Provider quota unavailable.')
+    return daily.data === true && await reserveProviderRead()
+  }
   async function check(source: ResearchSourceId): Promise<SourceRead> {
     const provider = liveProvider(source)
     const indexed = provider === 'exa'
     const report = (status: ResearchStatus, posts: ResearchCandidate[] = []) => ({ source, indexed, status, posts })
     if (!sourceCanPublishInWindow(source, minutes)) return report('delayed')
+    if (source === 'reddit') {
+      const route = redditRoute()
+      if (route === 'access' || route === 'unconfigured') return report(route)
+    }
     if (indexed && !process.env.EXA_API_KEY) return report('unconfigured')
     // The merchant and developer forums can throttle independently.
     if (source !== 'shopify' && (cooldowns.get(provider) ?? 0) > Date.now()) return report('cooldown')
-    if (indexed || provider === 'x' || provider === 'reddit') {
-      const daily = await db.rpc('allow_request', { p_key: 'live-metered:' + user.id, p_limit: 40, p_window: 86400 })
-      if (daily.error) return report('unavailable')
-      if (!daily.data) return report('limit')
-      const projectLimit = Number(process.env.LIVE_RESEARCH_DAILY_PROVIDER_LIMIT?.trim() || 100)
-      if (!Number.isSafeInteger(projectLimit) || projectLimit < 1 || projectLimit > 2147483647) return report('limit')
-      const shared = await db.rpc('allow_request', { p_key: 'live-metered:project', p_limit: projectLimit, p_window: 86400 })
-      if (shared.error) return report('unavailable')
-      if (!shared.data) return report('limit')
-    }
     try {
+      if ((indexed || provider === 'x' || provider === 'reddit') && !await reserveRead()) return report('limit')
+      if (source === 'reddit' && provider === 'reddit') {
+        const feed = await readRedditLeads(q, since, { reserveExtra: reserveRead })
+        if (feed.retryAt) await db.rpc('defer_source', { p_source: provider, p_until: feed.retryAt.toISOString() })
+        return { ...report('checked', feed.posts), partial: feed.partial, checkedFeeds: feed.checkedFeeds, unavailableFeeds: feed.unavailableFeeds }
+      }
       if (isPaidSource(source)) {
         const listings = await paidListings(source, since, q)
         if (listings.retryAt) await db.rpc('defer_source', { p_source: provider, p_until: listings.retryAt.toISOString() })
@@ -73,14 +79,15 @@ export async function findFreshPosts(_previous: ResearchState, form: FormData): 
         const read = source === 'forums' ? fetchForumResearchCandidates : fetchShopifyResearchCandidates
         const feeds = await read(since, cooldowns, { includeJobListings: true })
         await Promise.all(feeds.backoffs.map(gate => db.rpc('defer_source', { p_source: gate.source, p_until: gate.retryAt.toISOString() })))
-        return { ...report(feeds.checked.length ? 'checked' : 'unavailable', feeds.posts), partial: feeds.partial, checkedFeeds: feeds.checked, unavailableFeeds: feeds.unavailable }
+        const status = feeds.checked.length ? 'checked' : feeds.backoffs.length ? 'cooldown' : 'unavailable'
+        return { ...report(status, feeds.posts), partial: feeds.partial, checkedFeeds: feeds.checked, unavailableFeeds: feeds.unavailable }
       }
       if (source === 'hn' || source === 'bluesky' || source === 'stackexchange') {
         const network = await searchKeylessNetwork(source, q, since)
         if (network.retryAt) await db.rpc('defer_source', { p_source: provider, p_until: network.retryAt.toISOString() })
         return { ...report('checked', network.posts), partial: network.partial }
       }
-      const adapter = provider === 'reddit' ? redditRecent : provider === 'x' ? xRecent : adapters[source]
+      const adapter = provider === 'x' ? xRecent : adapters[source]
       return report('checked', await adapter.search(q, since))
     } catch (error) {
       if (error instanceof ProviderBackoff) {

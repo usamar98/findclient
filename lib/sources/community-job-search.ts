@@ -3,9 +3,10 @@ import type { ResearchStatus, SourceRead } from '../live-research'
 import { qualifyLead } from '../lead-qualification'
 import { inPublicationWindow } from '../research-windows'
 import { unpaid } from './contract-boards'
-import { fetchShopifyResearchCandidates, shopifyFeedKeys } from './forum-feeds'
+import { FeedAccessRestricted, fetchShopifyResearchCandidates, shopifyFeedKeys } from './forum-feeds'
 import { searchKeylessNetwork } from './keyless-research'
 import { ProviderBackoff, type NormalizedPost } from './shared'
+import { authorizedShopifyHosts } from './shopify-access'
 
 export type CommunityJobSource = 'hn' | 'bluesky' | 'shopify'
 type Backoff = { source: string; retryAt: Date }
@@ -23,10 +24,11 @@ export async function searchCommunityJobs(source: CommunityJobSource, query: str
   function report(status: ResearchStatus, posts: NormalizedPost[] = [], extra: Partial<JobRead> = {}): JobRead {
     return { source, indexed: false, status, posts, backoffs: [], durationMs: Math.round(performance.now() - started), ...extra }
   }
+  if (source === 'shopify' && !authorizedShopifyHosts().length) return report('access')
   const keys = source === 'shopify' ? shopifyFeedKeys : [source]
   if (keys.every(key => (cooldowns.get(key) ?? 0) > Date.now())) return report('cooldown')
   const keyword = query.trim()
-  if (!validJobKeyword(keyword)) return report('checked')
+  if (!validJobKeyword(keyword) && !(source === 'shopify' && !keyword)) return report('checked')
   const filter = (posts: NormalizedPost[]) => posts.filter(post => {
     if (post.posted_precision === 'day' || !inPublicationWindow(post.posted_at, since.getTime(), Date.now())) return false
     const text = (post.title + '\n' + post.body).replace(/https?:\/\/\S+/gi, ' ').replace(/[’‘]/g, "'")
@@ -45,6 +47,7 @@ export async function searchCommunityJobs(source: CommunityJobSource, query: str
     return report('checked', filter(feed.posts), { candidates: feed.posts, partial: feed.partial,
       checkedFeeds: ['Public posts'], backoffs: feed.retryAt ? [{ source, retryAt: feed.retryAt }] : [] })
   } catch (error) {
+    if (error instanceof FeedAccessRestricted) return report('access')
     if (error instanceof ProviderBackoff) return report('cooldown', [], { backoffs: [{ source, retryAt: error.retryAt }] })
     return report(error instanceof Error && /^Source returned HTTP (401|402|403)$/.test(error.message) ? 'access' : 'unavailable')
   }

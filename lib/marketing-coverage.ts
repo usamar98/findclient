@@ -17,10 +17,10 @@ export const sourceCoverage = [
   },
   {
     sources: 'Shopify Community',
-    method: 'Recent public topics in the community feed, filtered by keyword.',
+    method: 'With publisher permission for the forum, checks original merchant briefs and authorized feeds. Looks for paid work, requests for estimates and agency referrals.',
     fast: true,
-    reference: 'Shopify Community feed',
-    url: 'https://community.shopify.com/latest.rss',
+    reference: 'Shopify Community terms',
+    url: 'https://community.shopify.com/tos',
   },
   {
     sources: 'Stack Overflow',
@@ -31,9 +31,16 @@ export const sourceCoverage = [
     url: 'https://api.stackexchange.com/docs/advanced-search',
   },
   {
-    sources: 'Reddit, X, Indie Hackers and selected public forums',
+    sources: 'Reddit',
+    method: 'Approved commercial searches use Reddit OAuth or an authorized index. Direct searches check new threads and can be restricted to watched subreddits.',
+    fast: false,
+    reference: 'Reddit Responsible Builder Policy',
+    url: 'https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy',
+  },
+  {
+    sources: 'X, Indie Hackers and selected public forums',
     method:
-      'Public posts indexed by Exa. Reddit searches can be restricted to specific communities. Forum coverage includes Webflow, Bubble and WordPress support.',
+      'Public posts indexed by Exa. Forum coverage includes Webflow, Bubble and WordPress support.',
     fast: false,
     reference: 'Exa search documentation',
     url: 'https://docs.exa.ai/reference/search',
@@ -41,7 +48,7 @@ export const sourceCoverage = [
 ] as const
 
 export const coverageIntro =
-  'With Fast Discovery enabled, active saved searches with credits check Hacker News, Bluesky and Shopify Community every ten minutes. Other selected community sources follow an hourly schedule. Turning off Fast Discovery switches saved searches to hourly checks.'
+  'With Fast Discovery enabled, active saved searches with credits check Hacker News, Bluesky and authorized Shopify Community sources every ten minutes. Other selected community sources follow an hourly schedule. Turning off Fast Discovery switches saved searches to hourly checks.'
 
 export const freshnessAnswer =
   'Scheduled scans consider posts published in the past 24 hours. A post can appear minutes after publication if the source has already indexed it and the current search matches. Keyword rotation, provider delays and the time of the next scan affect when a lead reaches your inbox.'

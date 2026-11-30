@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { combineHiringReads, researchInput, researchSnapshot, type SourceRead } from '../lib/live-research'
 import { redditRecent, xRecent } from '../lib/sources/research-social'
+import { setRedditEnv } from './fixtures/reddit-env'
 import { keylessSources, paidSources, type PaidProjectPost } from '../lib/research-catalog'
 import type { NormalizedPost } from '../lib/sources/shared'
 
@@ -130,6 +131,7 @@ test('shared hiring hits keep their first discovery time across live searches an
 })
 
 test('official social searches retain author and source ID with the original publication timestamp', async t => {
+  setRedditEnv(t)
   const since = new Date('2025-08-01T12:00:00Z')
   const published = '2025-08-01T12:00:32Z'
   const actualFetches: string[] = []
@@ -144,6 +146,7 @@ test('official social searches retain author and source ID with the original pub
         includes: { users: [{ id: '42', username: 'tester' }] } })
     }
     if (url.hostname === 'www.reddit.com') return Response.json({ access_token: 'test-token', expires_in: 3600 })
+    if (url.pathname.endsWith('/new')) return Response.json({data:{children:[]}})
     assert.equal(url.searchParams.get('sort'), 'new')
     assert.equal(new Headers(options.headers).get('authorization'), 'Bearer test-token')
     return Response.json({ data: { children: [{ kind: 't3', data: { id: 'abc123', subreddit: 'webdev', author: 'tester', title: 'Hiring an engineer',
@@ -155,5 +158,5 @@ test('official social searches retain author and source ID with the original pub
   assert.equal(reddit[0].posted_at, x[0].posted_at)
   assert.equal(Date.parse(x[0].posted_at), Date.parse(published))
   assert.equal(x[0].author, 'tester')
-  assert.deepEqual(actualFetches.sort(), ['api.x.com', 'oauth.reddit.com', 'www.reddit.com'])
+  assert.deepEqual(actualFetches.sort(), ['api.x.com', 'oauth.reddit.com', 'oauth.reddit.com', 'www.reddit.com'])
 })

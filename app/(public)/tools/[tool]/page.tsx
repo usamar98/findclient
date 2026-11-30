@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { LifetimeLink } from '@/components/marketing/lifetime-link'
 import { notFound } from 'next/navigation'
-import { toolPages, redditSnapshot, type ToolName } from '@/lib/free-tools'
+import { toolPages, type ToolName } from '@/lib/free-tools'
+import { redditRoute } from '@/lib/sources/reddit-access'
 import { buildMetadata, absolute } from '@/lib/seo'
 import {
   Breadcrumbs,
@@ -48,11 +49,7 @@ export default async function Tool({ params }: Props) {
       <QuickAnswer>{p.quick}</QuickAnswer>
       <div className="tool-form">
         {slug === 'reddit-lead-finder' ? (
-          <PublicSearch
-            redditOnly
-            initial={redditSnapshot}
-            initialLabel="Saved Reddit examples · 23 November 2026"
-          />
+          <PublicSearch redditOnly nativeSearch={['access', 'unconfigured'].includes(redditRoute(true))} />
         ) : (
           <FreeWriter tool={slug} />
         )}
